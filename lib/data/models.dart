@@ -3,22 +3,19 @@
 /// সরাসরি একটা Txn-এ বসে যায়: Type = ক্যাটাগরি, মাইনাস = খরচ।
 library;
 
+import '../l10n/lang.dart';
+
 enum TxType {
   debit, // খরচ
   credit; // আয়
 
-  String get label => this == TxType.debit ? 'খরচ' : 'আয়';
+  String get label => this == TxType.debit ? tr('খরচ', 'Expense') : tr('আয়', 'Income');
   int get dbValue => this == TxType.debit ? 0 : 1;
   static TxType fromDb(int v) => v == 1 ? TxType.credit : TxType.debit;
 }
 
 class TxCategory {
-  const TxCategory({
-    this.id,
-    required this.name,
-    required this.color,
-    this.archived = false,
-  });
+  const TxCategory({this.id, required this.name, required this.color, this.archived = false});
 
   final int? id;
   final String name;
@@ -27,26 +24,17 @@ class TxCategory {
   final int color;
   final bool archived;
 
-  TxCategory copyWith({String? name, int? color, bool? archived}) => TxCategory(
-        id: id,
-        name: name ?? this.name,
-        color: color ?? this.color,
-        archived: archived ?? this.archived,
-      );
+  TxCategory copyWith({String? name, int? color, bool? archived}) =>
+      TxCategory(id: id, name: name ?? this.name, color: color ?? this.color, archived: archived ?? this.archived);
 
-  Map<String, Object?> toDb() => {
-        if (id != null) 'id': id,
-        'name': name,
-        'color': color,
-        'archived': archived ? 1 : 0,
-      };
+  Map<String, Object?> toDb() => {if (id != null) 'id': id, 'name': name, 'color': color, 'archived': archived ? 1 : 0};
 
   static TxCategory fromDb(Map<String, Object?> m) => TxCategory(
-        id: m['id'] as int,
-        name: m['name'] as String,
-        color: (m['color'] as int?) ?? 0xFF107552,
-        archived: (m['archived'] as int? ?? 0) == 1,
-      );
+    id: m['id'] as int,
+    name: m['name'] as String,
+    color: (m['color'] as int?) ?? 0xFF107552,
+    archived: (m['archived'] as int? ?? 0) == 1,
+  );
 }
 
 class Txn {
@@ -85,37 +73,36 @@ class Txn {
     int? categoryId,
     String? note,
     String? source,
-  }) =>
-      Txn(
-        id: id ?? this.id,
-        type: type ?? this.type,
-        amount: amount ?? this.amount,
-        dateTime: dateTime ?? this.dateTime,
-        categoryId: categoryId ?? this.categoryId,
-        note: note ?? this.note,
-        source: source ?? this.source,
-        createdAt: createdAt,
-      );
+  }) => Txn(
+    id: id ?? this.id,
+    type: type ?? this.type,
+    amount: amount ?? this.amount,
+    dateTime: dateTime ?? this.dateTime,
+    categoryId: categoryId ?? this.categoryId,
+    note: note ?? this.note,
+    source: source ?? this.source,
+    createdAt: createdAt,
+  );
 
   Map<String, Object?> toDb() => {
-        if (id != null) 'id': id,
-        'type': type.dbValue,
-        'amount': amount,
-        'date_time': dateTime.millisecondsSinceEpoch,
-        'category_id': categoryId,
-        'note': note,
-        'source': source,
-        'created_at': createdAt.millisecondsSinceEpoch,
-      };
+    if (id != null) 'id': id,
+    'type': type.dbValue,
+    'amount': amount,
+    'date_time': dateTime.millisecondsSinceEpoch,
+    'category_id': categoryId,
+    'note': note,
+    'source': source,
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
 
   static Txn fromDb(Map<String, Object?> m) => Txn(
-        id: m['id'] as int,
-        type: TxType.fromDb(m['type'] as int),
-        amount: m['amount'] as int,
-        dateTime: DateTime.fromMillisecondsSinceEpoch(m['date_time'] as int),
-        categoryId: m['category_id'] as int,
-        note: (m['note'] as String?) ?? '',
-        source: (m['source'] as String?) ?? 'manual',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
-      );
+    id: m['id'] as int,
+    type: TxType.fromDb(m['type'] as int),
+    amount: m['amount'] as int,
+    dateTime: DateTime.fromMillisecondsSinceEpoch(m['date_time'] as int),
+    categoryId: m['category_id'] as int,
+    note: (m['note'] as String?) ?? '',
+    source: (m['source'] as String?) ?? 'manual',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
+  );
 }

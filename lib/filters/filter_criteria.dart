@@ -1,14 +1,17 @@
 import '../data/models.dart';
+import '../l10n/lang.dart';
 import '../utils/bn_date.dart';
 import 'period.dart';
 
 enum TypeFilter {
-  both('দুটোই'),
-  credit('শুধু আয়'),
-  debit('শুধু খরচ');
+  both('দুটোই', 'Both'),
+  credit('শুধু আয়', 'Income only'),
+  debit('শুধু খরচ', 'Expense only');
 
-  const TypeFilter(this.label);
-  final String label;
+  const TypeFilter(this._bn, this._en);
+  final String _bn;
+  final String _en;
+  String get label => tr(_bn, _en);
 }
 
 /// ফিল্টার ডায়ালগের ৪টি অংশ, প্রতিটির আলাদা অন/অফ (পুরনো অ্যাপের চেকবক্সের মতো)।
@@ -46,10 +49,8 @@ class FilterCriteria {
   /// কোনো অংশই চালু না থাকলে ফিল্টার "খালি"।
   bool get isEmpty => !dateActive && !typeActive && !categoriesActive && !noteActive;
 
-  DateWindow get dateWindow => DateWindow(
-        from == null ? null : dayStart(from!),
-        to == null ? null : DateTime(to!.year, to!.month, to!.day + 1),
-      );
+  DateWindow get dateWindow =>
+      DateWindow(from == null ? null : dayStart(from!), to == null ? null : DateTime(to!.year, to!.month, to!.day + 1));
 
   /// তারিখ বাদে বাকি শর্তগুলো (তারিখ আলাদাভাবে পিরিয়ডের সাথে মেলানো হয়)।
   bool matchesNonDate(Txn t) {
@@ -65,13 +66,17 @@ class FilterCriteria {
   /// ব্যানারে দেখানোর লেখা: "নোট: medicine · শুধু খরচ"
   String describe(Map<int, TxCategory> cats) {
     final parts = <String>[];
-    if (dateActive) parts.add('তারিখ: ${dateWindow.describe()}');
+    if (dateActive) parts.add('${tr('তারিখ', 'Date')}: ${dateWindow.describe()}');
     if (typeActive) parts.add(type.label);
     if (categoriesActive) {
       final names = categoryIds.map((id) => cats[id]?.name).whereType<String>().toList();
-      parts.add(names.length <= 2 ? 'ক্যাটাগরি: ${names.join(', ')}' : '${names.length}টি ক্যাটাগরি');
+      parts.add(
+        names.length <= 2
+            ? '${tr('ক্যাটাগরি', 'Category')}: ${names.join(', ')}'
+            : tr('${nd(names.length)}টি ক্যাটাগরি', '${names.length} categories'),
+      );
     }
-    if (noteActive) parts.add('নোট: ${note.trim()}');
+    if (noteActive) parts.add('${tr('নোট', 'Note')}: ${note.trim()}');
     return parts.join(' · ');
   }
 
@@ -86,16 +91,15 @@ class FilterCriteria {
     Set<int>? categoryIds,
     bool? useNote,
     String? note,
-  }) =>
-      FilterCriteria(
-        useDate: useDate ?? this.useDate,
-        from: clearDates ? null : (from ?? this.from),
-        to: clearDates ? null : (to ?? this.to),
-        useType: useType ?? this.useType,
-        type: type ?? this.type,
-        useCategories: useCategories ?? this.useCategories,
-        categoryIds: categoryIds ?? this.categoryIds,
-        useNote: useNote ?? this.useNote,
-        note: note ?? this.note,
-      );
+  }) => FilterCriteria(
+    useDate: useDate ?? this.useDate,
+    from: clearDates ? null : (from ?? this.from),
+    to: clearDates ? null : (to ?? this.to),
+    useType: useType ?? this.useType,
+    type: type ?? this.type,
+    useCategories: useCategories ?? this.useCategories,
+    categoryIds: categoryIds ?? this.categoryIds,
+    useNote: useNote ?? this.useNote,
+    note: note ?? this.note,
+  );
 }

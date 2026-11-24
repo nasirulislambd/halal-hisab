@@ -10,7 +10,7 @@ class AppDatabase {
   AppDatabase._(this.db);
   final Database db;
 
-  static const _version = 1;
+  static const _version = 2;
 
   static Future<AppDatabase> open() async {
     final dir = await getDatabasesPath();
@@ -47,10 +47,24 @@ class AppDatabase {
 
     // শুরুর ক্যাটাগরি (পুরনো অ্যাপে সবচেয়ে বেশি ব্যবহৃত গুলো)। পরে যত খুশি যোগ করা যাবে।
     const seed = [
-      'Bajar', 'Pocket money', 'Wife', 'Family expense', 'House rent',
-      'Mother', 'Father', 'Brother', 'Donate', 'Study', 'Travel', 'Wifi',
-      'Savings for bike', 'Work Investment', 'Cashout & Bank fee', 'Lend',
-      'Extra income', 'Fiverr',
+      'Bajar',
+      'Pocket money',
+      'Wife',
+      'Family expense',
+      'House rent',
+      'Mother',
+      'Father',
+      'Brother',
+      'Donate',
+      'Study',
+      'Travel',
+      'Wifi',
+      'Savings for bike',
+      'Work Investment',
+      'Cashout & Bank fee',
+      'Lend',
+      'Extra income',
+      'Fiverr',
     ];
     final batch = db.batch();
     for (var i = 0; i < seed.length; i++) {
@@ -64,7 +78,17 @@ class AppDatabase {
   }
 
   static Future<void> _onUpgrade(Database db, int oldV, int newV) async {
-    // ভবিষ্যতের মাইগ্রেশন এখানে।
+    if (oldV < 2) {
+      // নতুন প্যালেট: পুরনো লাল/নীল/বেগুনি রঙ বদলে সবুজ-লাইম-হলুদ পরিবারের রঙ।
+      for (var i = 0; i < AppColors.legacyPalette.length; i++) {
+        await db.update(
+          'categories',
+          {'color': AppColors.categoryPalette[i].toARGB32()},
+          where: 'color = ?',
+          whereArgs: [AppColors.legacyPalette[i]],
+        );
+      }
+    }
   }
 
   // ---------- ক্যাটাগরি ----------
@@ -73,17 +97,15 @@ class AppDatabase {
 
   Future<int> insertCategory(TxCategory c) => db.insert('categories', c.toDb());
 
-  Future<void> updateCategory(TxCategory c) =>
-      db.update('categories', c.toDb(), where: 'id = ?', whereArgs: [c.id]);
+  Future<void> updateCategory(TxCategory c) => db.update('categories', c.toDb(), where: 'id = ?', whereArgs: [c.id]);
 
   Future<void> deleteCategory(int id) => db.delete('categories', where: 'id = ?', whereArgs: [id]);
 
   /// [fromId]-এর সব লেনদেন [intoId]-তে সরিয়ে [fromId] মুছে ফেলে।
   Future<void> mergeCategory(int fromId, int intoId) => db.transaction((t) async {
-        await t.update('transactions', {'category_id': intoId},
-            where: 'category_id = ?', whereArgs: [fromId]);
-        await t.delete('categories', where: 'id = ?', whereArgs: [fromId]);
-      });
+    await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
+    await t.delete('categories', where: 'id = ?', whereArgs: [fromId]);
+  });
 
   // ---------- লেনদেন ----------
   Future<List<Txn>> transactions() async =>
@@ -91,8 +113,7 @@ class AppDatabase {
 
   Future<int> insertTxn(Txn t) => db.insert('transactions', t.toDb());
 
-  Future<void> updateTxn(Txn t) =>
-      db.update('transactions', t.toDb(), where: 'id = ?', whereArgs: [t.id]);
+  Future<void> updateTxn(Txn t) => db.update('transactions', t.toDb(), where: 'id = ?', whereArgs: [t.id]);
 
   Future<void> deleteTxn(int id) => db.delete('transactions', where: 'id = ?', whereArgs: [id]);
 
@@ -104,13 +125,12 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
-  Future<int> deleteBySource(String source) =>
-      db.delete('transactions', where: 'source = ?', whereArgs: [source]);
+  Future<int> deleteBySource(String source) => db.delete('transactions', where: 'source = ?', whereArgs: [source]);
 
   Future<void> deleteAll() => db.transaction((t) async {
-        await t.delete('transactions');
-        await t.delete('categories');
-      });
+    await t.delete('transactions');
+    await t.delete('categories');
+  });
 
   // ---------- ছোট সেটিংস ----------
   Future<String?> getMeta(String key) async {

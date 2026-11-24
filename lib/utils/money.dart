@@ -2,6 +2,8 @@
 /// 1 টাকা = 100 পয়সা।
 library;
 
+import '../l10n/lang.dart';
+
 const String taka = '৳';
 
 /// বাংলাদেশি ফরম্যাট: 2860785 টাকা -> "28,60,785"।
@@ -14,7 +16,8 @@ String formatMoney(int paisa, {bool withSymbol = false, bool showPlus = false}) 
   final grouped = _groupIndian(whole.toString());
   final body = frac == 0 ? grouped : '$grouped.${frac.toString().padLeft(2, '0')}';
   final sign = negative ? '−' : (showPlus && paisa > 0 ? '+' : '');
-  return withSymbol ? '$sign$body $taka' : '$sign$body';
+  final s = withSymbol ? '$sign$body $taka' : '$sign$body';
+  return nd(s);
 }
 
 String _groupIndian(String digits) {

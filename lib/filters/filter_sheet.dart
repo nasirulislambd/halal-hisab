@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/lang.dart';
 import '../state/app_state.dart';
+import '../widgets/glass.dart';
 import '../utils/bn_date.dart';
 import 'filter_criteria.dart';
 
@@ -73,13 +75,13 @@ class _FilterSheetState extends State<FilterSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: [
-                  Expanded(child: Text('ফিল্টার', style: text.titleLarge)),
+                  Expanded(child: Text(tr('ফিল্টার', 'Filter'), style: text.titleLarge)),
                   TextButton(
                     onPressed: () => setState(() {
                       f = FilterCriteria.empty;
                       noteCtrl.clear();
                     }),
-                    child: const Text('সব মুছুন'),
+                    child: Text(tr('সব মুছুন', 'Clear all')),
                   ),
                 ],
               ),
@@ -91,8 +93,11 @@ class _FilterSheetState extends State<FilterSheet> {
                 children: [
                   // ১. তারিখ
                   _section(
-                    title: 'তারিখ',
-                    subtitle: 'চালু থাকলে উপরের পিরিয়ডের বদলে এই তারিখ চলবে',
+                    title: tr('তারিখ', 'Date'),
+                    subtitle: tr(
+                      'চালু থাকলে উপরের পিরিয়ডের বদলে এই তারিখ চলবে',
+                      'When on, these dates replace the period above',
+                    ),
                     value: f.useDate,
                     onChanged: (v) => setState(() => f = f.copyWith(useDate: v)),
                     child: Row(
@@ -101,7 +106,7 @@ class _FilterSheetState extends State<FilterSheet> {
                           child: OutlinedButton.icon(
                             onPressed: () => _pickDate(true),
                             icon: const Icon(Icons.event, size: 18),
-                            label: Text(f.from == null ? 'থেকে' : fmtDate(f.from!)),
+                            label: Text(f.from == null ? tr('থেকে', 'From') : fmtDate(f.from!)),
                           ),
                         ),
                         const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–')),
@@ -109,7 +114,7 @@ class _FilterSheetState extends State<FilterSheet> {
                           child: OutlinedButton.icon(
                             onPressed: () => _pickDate(false),
                             icon: const Icon(Icons.event, size: 18),
-                            label: Text(f.to == null ? 'পর্যন্ত' : fmtDate(f.to!)),
+                            label: Text(f.to == null ? tr('পর্যন্ত', 'To') : fmtDate(f.to!)),
                           ),
                         ),
                       ],
@@ -117,25 +122,25 @@ class _FilterSheetState extends State<FilterSheet> {
                   ),
                   // ২. ধরন
                   _section(
-                    title: 'আয় / খরচ',
+                    title: tr('আয় / খরচ', 'Income / expense'),
                     value: f.useType,
                     onChanged: (v) => setState(() => f = f.copyWith(useType: v)),
                     child: SizedBox(
                       width: double.infinity,
-                      child: SegmentedButton<TypeFilter>(
-                        segments: [
-                          for (final t in TypeFilter.values) ButtonSegment(value: t, label: Text(t.label)),
-                        ],
-                        selected: {f.type},
-                        onSelectionChanged: (s) => setState(() => f = f.copyWith(type: s.first, useType: true)),
-                        showSelectedIcon: false,
+                      child: PillToggle<TypeFilter>(
+                        values: TypeFilter.values,
+                        selected: f.type,
+                        label: (t) => t.label,
+                        onChanged: (t) => setState(() => f = f.copyWith(type: t, useType: true)),
                       ),
                     ),
                   ),
                   // ৩. ক্যাটাগরি
                   _section(
-                    title: 'ক্যাটাগরি',
-                    subtitle: f.categoryIds.isEmpty ? null : '${f.categoryIds.length}টি বাছাই করা',
+                    title: tr('ক্যাটাগরি', 'Category'),
+                    subtitle: f.categoryIds.isEmpty
+                        ? null
+                        : tr('${nd(f.categoryIds.length)}টি বাছাই করা', '${f.categoryIds.length} selected'),
                     value: f.useCategories,
                     onChanged: (v) => setState(() => f = f.copyWith(useCategories: v)),
                     child: Column(
@@ -143,23 +148,26 @@ class _FilterSheetState extends State<FilterSheet> {
                         TextField(
                           controller: catSearch,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: 'ক্যাটাগরি খুঁজুন',
-                            prefixIcon: Icon(Icons.search),
+                          decoration: InputDecoration(
+                            hintText: tr('ক্যাটাগরি খুঁজুন', 'Search categories'),
+                            prefixIcon: const Icon(Icons.search_rounded),
                             isDense: true,
                           ),
                         ),
                         Row(
                           children: [
                             TextButton(
-                              onPressed: () => setState(() => f = f.copyWith(
+                              onPressed: () => setState(
+                                () => f = f.copyWith(
                                   useCategories: true,
-                                  categoryIds: {...f.categoryIds, ...cats.map((c) => c.id!)})),
-                              child: const Text('সব বাছুন'),
+                                  categoryIds: {...f.categoryIds, ...cats.map((c) => c.id!)},
+                                ),
+                              ),
+                              child: Text(tr('সব বাছুন', 'Select all')),
                             ),
                             TextButton(
                               onPressed: () => setState(() => f = f.copyWith(categoryIds: {})),
-                              child: const Text('কোনোটাই না'),
+                              child: Text(tr('কোনোটাই না', 'None')),
                             ),
                           ],
                         ),
@@ -174,8 +182,10 @@ class _FilterSheetState extends State<FilterSheet> {
                                   contentPadding: EdgeInsets.zero,
                                   controlAffinity: ListTileControlAffinity.leading,
                                   title: Text(c.name),
-                                  secondary: Text('${state.usage[c.id] ?? 0}',
-                                      style: Theme.of(context).textTheme.bodySmall),
+                                  secondary: Text(
+                                    nd(state.usage[c.id] ?? 0),
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
                                   value: f.categoryIds.contains(c.id),
                                   onChanged: (v) {
                                     final s = {...f.categoryIds};
@@ -191,16 +201,16 @@ class _FilterSheetState extends State<FilterSheet> {
                   ),
                   // ৪. নোট
                   _section(
-                    title: 'নোট',
-                    subtitle: 'বড়/ছোট হাতের অক্ষর আলাদা ধরে না',
+                    title: tr('নোট', 'Note'),
+                    subtitle: tr('বড়/ছোট হাতের অক্ষর আলাদা ধরে না', 'Not case sensitive'),
                     value: f.useNote,
                     onChanged: (v) => setState(() => f = f.copyWith(useNote: v)),
                     child: TextField(
                       controller: noteCtrl,
                       onChanged: (v) => setState(() => f = f.copyWith(note: v, useNote: true)),
-                      decoration: const InputDecoration(
-                        hintText: 'যেমন: medicine',
-                        prefixIcon: Icon(Icons.notes),
+                      decoration: InputDecoration(
+                        hintText: tr('যেমন: medicine', 'e.g. medicine'),
+                        prefixIcon: const Icon(Icons.notes_rounded),
                         isDense: true,
                       ),
                     ),
@@ -216,13 +226,17 @@ class _FilterSheetState extends State<FilterSheet> {
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                     onPressed: () {
                       AppScope.read(context).setFilter(f);
                       Navigator.pop(context);
                     },
                     icon: const Icon(Icons.check),
-                    label: Text(f.isEmpty ? 'ফিল্টার ছাড়া দেখুন' : 'ফিল্টার চালু করুন'),
+                    label: Text(
+                      f.isEmpty
+                          ? tr('ফিল্টার ছাড়া দেখুন', 'Show without filter')
+                          : tr('ফিল্টার চালু করুন', 'Apply filter'),
+                    ),
                   ),
                 ),
               ),
@@ -240,27 +254,30 @@ class _FilterSheetState extends State<FilterSheet> {
     required ValueChanged<bool> onChanged,
     required Widget child,
   }) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 12, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CheckboxListTile(
-              value: value,
-              onChanged: (v) => onChanged(v ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: subtitle == null ? null : Text(subtitle),
-              contentPadding: EdgeInsets.zero,
-            ),
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 150),
-              opacity: value ? 1 : 0.45,
-              child: Padding(padding: const EdgeInsets.only(left: 12), child: child),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SoftCard(
+        padding: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CheckboxListTile(
+                value: value,
+                onChanged: (v) => onChanged(v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: subtitle == null ? null : Text(subtitle),
+                contentPadding: EdgeInsets.zero,
+              ),
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 150),
+                opacity: value ? 1 : 0.45,
+                child: Padding(padding: const EdgeInsets.only(left: 12), child: child),
+              ),
+            ],
+          ),
         ),
       ),
     );

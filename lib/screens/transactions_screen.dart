@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import '../entry/entry_sheet.dart';
+import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/category_avatar.dart';
+import '../widgets/glass.dart';
 
-/// ট্যাব ২: দিন অনুযায়ী লেনদেনের তালিকা। ট্যাপ = এডিট, বামে সোয়াইপ = ডিলিট (আনডু সহ)।
+/// ট্যাব ২: দিন অনুযায়ী লেনদেনের তালিকা।
+/// ট্যাপ = এডিট (সেখানে মুছার বাটনও আছে), লম্বা চাপ = এডিট/মুছার মেনু।
+/// ভুল করে মুছে না যায়, তাই সোয়াইপ করে মুছার ব্যবস্থা রাখা হয়নি,
+/// আর মুছার আগে সবসময় নিশ্চিত হতে জিজ্ঞেস করে।
 class TransactionsScreen extends StatefulWidget {
   const TransactionsScreen({super.key});
 
@@ -19,6 +24,7 @@ class TransactionsScreen extends StatefulWidget {
 class _DayGroup {
   _DayGroup(this.day);
   final DateTime day;
+  final List<Txn> items = [];
   int credit = 0;
   int debit = 0;
 }
@@ -33,110 +39,48 @@ class _TransactionsScreenState extends State<TransactionsScreen> with AutomaticK
     final state = AppScope.of(context);
     final txns = state.visible;
 
-    // তালিকা: দিনের হেডার, তারপর সেদিনের লেনদেন
-    final items = <Object>[];
-    _DayGroup? cur;
+    final groups = <_DayGroup>[];
     for (final t in txns) {
       final d = dayStart(t.dateTime);
-      if (cur == null || cur.day != d) {
-        cur = _DayGroup(d);
-        items.add(cur);
-      }
+      if (groups.isEmpty || groups.last.day != d) groups.add(_DayGroup(d));
+      final g = groups.last;
+      g.items.add(t);
       if (t.type == TxType.credit) {
-        cur.credit += t.amount;
+        g.credit += t.amount;
       } else {
-        cur.debit += t.amount;
+        g.debit += t.amount;
       }
-      items.add(t);
     }
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'নতুন লেনদেন',
-        onPressed: () => _chooseType(context),
-        child: const Icon(Icons.add, size: 30),
-      ),
-      body: txns.isEmpty
-          ? const _Empty()
-          : ListView.builder(
-              padding: const EdgeInsets.only(bottom: 96),
-              itemCount: items.length,
-              itemBuilder: (context, i) {
-                final it = items[i];
-                if (it is _DayGroup) return _DayHeader(group: it);
-                final t = it as Txn;
-                return _TxnTile(key: ValueKey(t.id), txn: t, category: state.categoryById[t.categoryId]);
-              },
+    if (txns.isEmpty) return const _Empty();
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+      itemCount: groups.length,
+      itemBuilder: (context, i) {
+        final g = groups[i];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DayHeader(group: g),
+            SoftCard(
+              child: Column(
+                children: [
+                  for (var j = 0; j < g.items.length; j++) ...[
+                    if (j > 0) const Divider(indent: 70, endIndent: 16),
+                    _TxnTile(
+                      key: ValueKey(g.items[j].id),
+                      txn: g.items[j],
+                      category: state.categoryById[g.items[j].categoryId],
+                      first: j == 0,
+                      last: j == g.items.length - 1,
+                    ),
+                  ],
+                ],
+              ),
             ),
-    );
-  }
-
-  void _chooseType(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _BigChoice(
-                  label: 'খরচ',
-                  icon: Icons.remove_circle_outline,
-                  color: AppColors.debit,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    showEntrySheet(context, type: TxType.debit);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _BigChoice(
-                  label: 'আয়',
-                  icon: Icons.add_circle_outline,
-                  color: AppColors.brandGreen,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    showEntrySheet(context, type: TxType.credit);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BigChoice extends StatelessWidget {
-  const _BigChoice({required this.label, required this.icon, required this.color, required this.onTap});
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 22),
-          child: Column(
-            children: [
-              Icon(icon, color: Colors.white, size: 34),
-              const SizedBox(height: 6),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-            ],
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -149,31 +93,22 @@ class _DayHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final net = group.credit - group.debit;
-    return Container(
-      color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 14, 6, 8),
       child: Row(
         children: [
           Expanded(
-            child: Text(fmtDayHeader(group.day),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+            child: Text(
+              fmtDayHeader(group.day),
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: scheme.onSurfaceVariant),
+            ),
           ),
-          Text.rich(
-            TextSpan(
-              style: const TextStyle(fontSize: 12.5),
-              children: [
-                if (group.credit > 0)
-                  TextSpan(text: '+${formatMoney(group.credit)}  ', style: const TextStyle(color: AppColors.credit)),
-                if (group.debit > 0)
-                  TextSpan(text: '−${formatMoney(group.debit)}  ', style: TextStyle(color: scheme.onSurfaceVariant)),
-                TextSpan(
-                  text: '= ${formatMoney(net, showPlus: true)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: net < 0 ? AppColors.negative : AppColors.credit,
-                  ),
-                ),
-              ],
+          Text(
+            formatMoney(net, showPlus: true),
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: net < 0 ? AppColors.negative(context) : AppColors.credit(context),
             ),
           ),
         ],
@@ -183,55 +118,96 @@ class _DayHeader extends StatelessWidget {
 }
 
 class _TxnTile extends StatelessWidget {
-  const _TxnTile({super.key, required this.txn, required this.category});
+  const _TxnTile({super.key, required this.txn, required this.category, required this.first, required this.last});
   final Txn txn;
   final TxCategory? category;
+  final bool first;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isCredit = txn.type == TxType.credit;
-    final sub = [if (txn.note.isNotEmpty) txn.note, fmtTime(txn.dateTime)].join(' · ');
+    final radius = BorderRadius.vertical(top: Radius.circular(first ? 22 : 0), bottom: Radius.circular(last ? 22 : 0));
 
-    return Dismissible(
-      key: ValueKey('d${txn.id}'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: AppColors.negative,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 24),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
+    return InkWell(
+      borderRadius: radius,
+      onTap: () => showEntrySheet(context, existing: txn),
+      onLongPress: () => _actions(context),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+        child: Row(
           children: [
-            Text('ডিলিট', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-            SizedBox(width: 8),
-            Icon(Icons.delete_outline, color: Colors.white),
+            CategoryAvatar(category: category, size: 42),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    category?.name ?? tr('অজানা', 'Unknown'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [if (txn.note.isNotEmpty) txn.note, fmtTime(txn.dateTime)].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${isCredit ? '+' : '−'}${formatMoney(txn.amount)}',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: isCredit ? AppColors.credit(context) : AppColors.debit(context),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ],
         ),
       ),
-      onDismissed: (_) async {
-        final state = AppScope.read(context);
-        final messenger = ScaffoldMessenger.of(context);
-        final removed = await state.deleteTxn(txn.id!);
-        if (removed == null) return;
-        messenger.clearSnackBars();
-        messenger.showSnackBar(SnackBar(
-          content: Text('মুছে ফেলা হয়েছে: ${category?.name ?? ''} ${formatMoney(removed.amount)}'),
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(label: 'আনডু', onPressed: () => state.restoreTxn(removed)),
-        ));
-      },
-      child: ListTile(
-        onTap: () => showEntrySheet(context, existing: txn),
-        leading: CategoryAvatar(category: category),
-        title: Text(category?.name ?? 'অজানা', style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: Text(
-          '${isCredit ? '+' : '−'}${formatMoney(txn.amount)}',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: isCredit ? AppColors.credit : scheme.onSurface,
+    );
+  }
+
+  void _actions(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: CategoryAvatar(category: category),
+                title: Text(category?.name ?? ''),
+                subtitle: Text('${formatMoney(txn.amount, withSymbol: true)} · ${fmtDateLong(txn.dateTime)}'),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(tr('এডিট করুন', 'Edit')),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showEntrySheet(context, existing: txn);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: Text(tr('মুছে ফেলুন', 'Delete')),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await confirmAndDeleteTxn(context, txn);
+                },
+              ),
+            ],
           ),
         ),
       ),
@@ -245,20 +221,32 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.fromLTRB(32, 32, 32, 120),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.receipt_long_outlined, size: 56, color: Theme.of(context).colorScheme.outline),
-            const SizedBox(height: 12),
+            Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(color: AppColors.brandGreen.withValues(alpha: 0.1), shape: BoxShape.circle),
+              child: const Icon(Icons.receipt_long_rounded, size: 40, color: AppColors.brandGreen),
+            ),
+            const SizedBox(height: 16),
             Text(
-              state.filterActive ? 'ফিল্টারের সাথে মেলে এমন কোনো লেনদেন নেই' : 'এই সময়ে কোনো লেনদেন নেই',
+              state.filterActive
+                  ? tr('ফিল্টারের সাথে মেলে এমন কোনো লেনদেন নেই', 'No transactions match the filter')
+                  : tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period'),
               textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
             ),
             const SizedBox(height: 4),
-            const Text('নিচের + বাটন চেপে যোগ করুন', style: TextStyle(fontSize: 13)),
+            Text(
+              tr('নিচের + বাটন চেপে যোগ করুন', 'Tap + below to add one'),
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+            ),
           ],
         ),
       ),

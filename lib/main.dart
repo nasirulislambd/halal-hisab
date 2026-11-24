@@ -8,6 +8,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = await AppDatabase.open();
   final state = AppState(db);
+  await state.loadSettings();
   await state.load();
   runApp(HalalHisabApp(state: state));
 }

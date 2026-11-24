@@ -1,8 +1,21 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- নিরাপত্তা: অ্যাপ ইন্টারনেট ব্যবহার করে না। কোনো লাইব্রেরি এই অনুমতি চাইলেও
+         এখানে মুছে দেওয়া হয়, ফলে হিসাবের তথ্য ফোনের বাইরে যেতে পারে না। -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
+    <!-- allowBackup=false: Google-এর অটো-ব্যাকআপে হিসাবের ডাটাবেস যায় না।
+         ব্যাকআপ শুধু অ্যাপের "ব্যাকআপ ও রিস্টোর" থেকে, নিজে চাইলে। -->
     <application
         android:label="হালাল হিসাব"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:replace="android:allowBackup">
         <activity
             android:name=".MainActivity"
             android:exported="true"

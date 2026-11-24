@@ -4,6 +4,7 @@ import '../data/database.dart';
 import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
+import '../l10n/lang.dart';
 import '../theme/app_colors.dart';
 
 /// চার্টের একটা টুকরো / ক্যাটাগরি তালিকার একটা সারি।
@@ -25,12 +26,14 @@ class CategorySlice {
 }
 
 enum ChartMode {
-  all('সব'),
-  debit('খরচ'),
-  credit('আয়');
+  all('সব', 'All'),
+  debit('খরচ', 'Expense'),
+  credit('আয়', 'Income');
 
-  const ChartMode(this.label);
-  final String label;
+  const ChartMode(this._bn, this._en);
+  final String _bn;
+  final String _en;
+  String get label => tr(_bn, _en);
 }
 
 /// পুরো অ্যাপের ডাটা ও হিসাব এক জায়গায়। সব লেনদেন মেমোরিতে রেখে
@@ -53,6 +56,51 @@ class AppState extends ChangeNotifier {
   List<String>? _notes;
 
   bool loaded = false;
+
+  // ---------------- সেটিংস ----------------
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
+  AppLanguage get language => Lang.language;
+  bool get bnDigits => Lang.bnDigits;
+
+  /// অ্যাপ চালুর সময় একবার।
+  Future<void> loadSettings() async {
+    final l = await db.getMeta('lang');
+    Lang.language = l == 'en' ? AppLanguage.en : AppLanguage.bn;
+    Lang.bnDigits = (await db.getMeta('bn_digits')) != '0';
+    _themeMode = switch (await db.getMeta('theme')) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  Future<void> setLanguage(AppLanguage l) async {
+    Lang.language = l;
+    await db.setMeta('lang', l == AppLanguage.en ? 'en' : 'bn');
+    _languageChanged();
+  }
+
+  Future<void> setBnDigits(bool v) async {
+    Lang.bnDigits = v;
+    await db.setMeta('bn_digits', v ? '1' : '0');
+    _languageChanged();
+  }
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    _themeMode = m;
+    await db.setMeta('theme', switch (m) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      _ => 'system',
+    });
+    notifyListeners();
+  }
+
+  void _languageChanged() {
+    notifyListeners();
+    WidgetsBinding.instance.addPostFrameCallback((_) => Lang.rebuildEverything());
+  }
 
   Future<void> load() async {
     _categories = await db.categories();
@@ -97,7 +145,7 @@ class AppState extends ChangeNotifier {
 
   DateWindow get window => filterOverridesPeriod ? _filter.dateWindow : _period.window();
 
-  String categoryName(int id) => _catById[id]?.name ?? 'অজানা';
+  String categoryName(int id) => _catById[id]?.name ?? tr('অজানা', 'Unknown');
 
   List<Txn> get visible {
     return _visible ??= () {
@@ -109,10 +157,8 @@ class AppState extends ChangeNotifier {
     }();
   }
 
-  int get totalCredit =>
-      visible.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
-  int get totalDebit =>
-      visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
+  int get totalCredit => visible.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
+  int get totalDebit => visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
   int get balance => totalCredit - totalDebit;
 
   /// ক্যাটাগরি অনুযায়ী ভাগ। % হিসাব হয় দেখানো সব টাকার যোগফলের উপর
@@ -135,16 +181,19 @@ class AppState extends ChangeNotifier {
         count: 0,
       );
     }
-    final list = map.entries
-        .map((e) => CategorySlice(
-              categoryId: e.value.categoryId,
-              name: e.value.name,
-              type: e.value.type,
-              amount: sums[e.key]!,
-              count: counts[e.key]!,
-            ))
-        .toList()
-      ..sort((a, b) => b.amount.compareTo(a.amount));
+    final list =
+        map.entries
+            .map(
+              (e) => CategorySlice(
+                categoryId: e.value.categoryId,
+                name: e.value.name,
+                type: e.value.type,
+                amount: sums[e.key]!,
+                count: counts[e.key]!,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.amount.compareTo(a.amount));
     final total = list.fold<int>(0, (s, c) => s + c.amount);
     var ci = 0, di = 0;
     for (final s in list) {
@@ -280,9 +329,7 @@ class AppState extends ChangeNotifier {
     }
     final c = TxCategory(
       name: name.trim(),
-      color: color ??
-          AppColors.categoryPalette[_categories.length % AppColors.categoryPalette.length]
-              .toARGB32(),
+      color: color ?? AppColors.categoryPalette[_categories.length % AppColors.categoryPalette.length].toARGB32(),
     );
     final id = await db.insertCategory(c);
     final saved = TxCategory(id: id, name: c.name, color: c.color);
@@ -305,7 +352,11 @@ class AppState extends ChangeNotifier {
     _categories.removeWhere((c) => c.id == fromId);
     _all = _all.map((t) => t.categoryId == fromId ? t.copyWith(categoryId: intoId) : t).toList();
     if (_filter.categoryIds.contains(fromId)) {
-      _filter = _filter.copyWith(categoryIds: {..._filter.categoryIds}..remove(fromId)..add(intoId));
+      _filter = _filter.copyWith(
+        categoryIds: {..._filter.categoryIds}
+          ..remove(fromId)
+          ..add(intoId),
+      );
     }
     _sortCategories();
     _changed();
@@ -332,14 +383,11 @@ class AppState extends ChangeNotifier {
 
 /// উইজেট ট্রির যেকোনো জায়গা থেকে AppState পাওয়ার জন্য।
 class AppScope extends InheritedNotifier<AppState> {
-  const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+  const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
   /// পরিবর্তন হলে উইজেট আবার আঁকা হবে।
-  static AppState of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 
   /// শুধু একবার পড়ার জন্য (বাটনের কাজে)।
-  static AppState read(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static AppState read(BuildContext context) => context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }

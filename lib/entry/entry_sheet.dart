@@ -2,10 +2,53 @@ import 'package:flutter/material.dart';
 
 import '../categories/category_dialogs.dart';
 import '../data/models.dart';
+import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
+import '../widgets/glass.dart';
+
+/// মুছার আগে নিশ্চিত হওয়া; মুছলে "আনডু" করার সুযোগ।
+Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.delete_outline_rounded, size: 32),
+      title: Text(tr('লেনদেনটি মুছবেন?', 'Delete this transaction?')),
+      content: Text(
+        '${state.categoryName(txn.categoryId)} · ${formatMoney(txn.amount, withSymbol: true)}\n${fmtDateLong(txn.dateTime)}',
+        textAlign: TextAlign.center,
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('না', 'No'))),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.ink,
+            foregroundColor: Colors.white,
+            minimumSize: const Size(96, 44),
+          ),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(tr('মুছুন', 'Delete')),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  final removed = await state.deleteTxn(txn.id!);
+  if (removed == null) return false;
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(tr('মুছে ফেলা হয়েছে', 'Deleted')),
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(label: tr('আনডু', 'Undo'), onPressed: () => state.restoreTxn(removed)),
+    ),
+  );
+  return true;
+}
 
 /// নতুন লেনদেন যোগ বা পুরনোটা এডিট করার শিট (নিচ থেকে ওঠে)।
 Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing}) {
@@ -93,11 +136,11 @@ class _EntrySheetState extends State<EntrySheet> {
   Future<void> _save({required bool another}) async {
     final amount = evaluateAmount(amountCtrl.text);
     if (amount == null || amount <= 0) {
-      setState(() => error = 'সঠিক টাকার পরিমাণ লিখুন');
+      setState(() => error = tr('সঠিক টাকার পরিমাণ লিখুন', 'Enter a valid amount'));
       return;
     }
     if (categoryId == null) {
-      setState(() => error = 'একটা ক্যাটাগরি বাছুন');
+      setState(() => error = tr('একটা ক্যাটাগরি বাছুন', 'Choose a category'));
       return;
     }
     setState(() {
@@ -107,24 +150,22 @@ class _EntrySheetState extends State<EntrySheet> {
     final state = AppScope.read(context);
     final note = (noteCtrl?.text ?? noteText).trim();
     if (editing) {
-      await state.updateTxn(widget.existing!.copyWith(
-        type: type,
-        amount: amount,
-        dateTime: dateTime,
-        categoryId: categoryId,
-        note: note,
-      ));
+      await state.updateTxn(
+        widget.existing!.copyWith(type: type, amount: amount, dateTime: dateTime, categoryId: categoryId, note: note),
+      );
       if (mounted) Navigator.pop(context);
       return;
     }
-    await state.addTxn(Txn(
-      type: type,
-      amount: amount,
-      dateTime: dateTime,
-      categoryId: categoryId!,
-      note: note,
-      createdAt: DateTime.now(),
-    ));
+    await state.addTxn(
+      Txn(
+        type: type,
+        amount: amount,
+        dateTime: dateTime,
+        categoryId: categoryId!,
+        note: note,
+        createdAt: DateTime.now(),
+      ),
+    );
     if (!mounted) return;
     if (!another) {
       Navigator.pop(context);
@@ -132,7 +173,7 @@ class _EntrySheetState extends State<EntrySheet> {
     }
     // "সেভ করে আরেকটা": তারিখ ও ধরন একই থাকে, টাকা ও নোট খালি হয়।
     setState(() {
-      savedInfo = '✓ সেভ হয়েছে: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
+      savedInfo = '✓ ${tr('সেভ হয়েছে', 'Saved')}: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
       amountCtrl.clear();
       noteCtrl?.clear();
       noteText = '';
@@ -142,30 +183,20 @@ class _EntrySheetState extends State<EntrySheet> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('লেনদেনটি মুছবেন?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.negative),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('মুছুন'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await AppScope.read(context).deleteTxn(widget.existing!.id!);
-    if (mounted) Navigator.pop(context);
+    final nav = Navigator.of(context);
+    final deleted = await confirmAndDeleteTxn(context, widget.existing!);
+    if (deleted && mounted) nav.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final accent = type == TxType.credit ? AppColors.brandGreen : AppColors.debit;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final isCredit = type == TxType.credit;
+    final accent = isCredit ? AppColors.brandGreen : AppColors.brandGold;
+    final onAccent = isCredit ? Colors.white : AppColors.ink;
+    final amountColor = isCredit ? AppColors.credit(context) : scheme.onSurface;
     final preview = hasOperator(amountCtrl.text) ? evaluateAmount(amountCtrl.text) : null;
 
     // বেশি ব্যবহৃত ক্যাটাগরি আগে; বাছাই করাটা সবসময় দেখাবে
@@ -178,116 +209,142 @@ class _EntrySheetState extends State<EntrySheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Expanded(
-                  child: Text(editing ? 'লেনদেন এডিট' : 'নতুন লেনদেন',
-                      style: Theme.of(context).textTheme.titleLarge),
+                  child: Text(
+                    editing ? tr('লেনদেন এডিট', 'Edit transaction') : tr('নতুন লেনদেন', 'New transaction'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
                 if (editing)
-                  IconButton(
-                    tooltip: 'মুছুন',
+                  IconButton.filledTonal(
+                    tooltip: tr('মুছুন', 'Delete'),
                     onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline, color: AppColors.negative),
+                    icon: const Icon(Icons.delete_outline_rounded),
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-            SegmentedButton<TxType>(
-              segments: const [
-                ButtonSegment(value: TxType.debit, label: Text('খরচ'), icon: Icon(Icons.remove)),
-                ButtonSegment(value: TxType.credit, label: Text('আয়'), icon: Icon(Icons.add)),
-              ],
-              selected: {type},
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                backgroundColor: WidgetStateProperty.resolveWith(
-                  (s) => s.contains(WidgetState.selected) ? accent : null,
-                ),
-                foregroundColor: WidgetStateProperty.resolveWith(
-                  (s) => s.contains(WidgetState.selected) ? Colors.white : null,
-                ),
-              ),
-              onSelectionChanged: (s) => setState(() => type = s.first),
-            ),
             const SizedBox(height: 14),
+            PillToggle<TxType>(
+              values: const [TxType.debit, TxType.credit],
+              selected: type,
+              label: (t) => t.label,
+              onChanged: (t) => setState(() => type = t),
+              selectedColor: (t) => t == TxType.credit ? AppColors.brandGreen : AppColors.brandGold,
+              selectedTextColor: (t) => t == TxType.credit ? Colors.white : AppColors.ink,
+            ),
+            const SizedBox(height: 16),
 
             // টাকা
-            TextField(
-              controller: amountCtrl,
-              focusNode: amountFocus,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: accent),
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '0',
-                prefixText: '$taka ',
-                prefixStyle: TextStyle(fontSize: 26, color: accent, fontWeight: FontWeight.w700),
-                helperText: preview == null ? null : '= ${formatMoney(preview, withSymbol: true)}',
-                helperStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: accent.withValues(alpha: 0.6), width: 1.5),
               ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                for (final op in ['+', '−', '×', '÷'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      label: Text(op, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                      onPressed: () => _insertOp(op),
-                      visualDensity: VisualDensity.compact,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: amountCtrl,
+                    focusNode: amountFocus,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: amountColor,
+                      letterSpacing: -0.5,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: nd(0),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                      prefixText: '$taka ',
+                      prefixStyle: TextStyle(fontSize: 28, color: amountColor, fontWeight: FontWeight.w700),
                     ),
                   ),
-                const Spacer(),
-                Text('ক্যালকুলেটর', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-              ],
+                  Row(
+                    children: [
+                      for (final op in ['+', '−', '×', '÷'])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: _OpKey(op: op, onTap: () => _insertOp(op)),
+                        ),
+                      const Spacer(),
+                      if (preview != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Text(
+                            '= ${formatMoney(preview, withSymbol: true)}',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: amountColor),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Text(
+                            tr('ক্যালকুলেটর', 'Calculator'),
+                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
             // ক্যাটাগরি
             Row(
               children: [
-                Text('ক্যাটাগরি', style: Theme.of(context).textTheme.titleSmall),
+                Text(tr('ক্যাটাগরি', 'Category'), style: Theme.of(context).textTheme.titleSmall),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: () async {
                     final c = await showCategoryPicker(context, type: type);
                     if (c != null) setState(() => categoryId = c.id);
                   },
-                  icon: const Icon(Icons.search, size: 18),
-                  label: const Text('সব / নতুন'),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: Text(tr('সব / খুঁজুন', 'All / search')),
                 ),
               ],
             ),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 8,
               children: [
                 for (final c in chips)
-                  ChoiceChip(
-                    label: Text(c.name),
+                  _CatChip(
+                    label: c.name,
                     selected: c.id == categoryId,
-                    showCheckmark: false,
-                    selectedColor: accent,
-                    labelStyle: TextStyle(color: c.id == categoryId ? Colors.white : null),
-                    onSelected: (_) => setState(() => categoryId = c.id),
+                    color: accent,
+                    onColor: onAccent,
+                    onTap: () => setState(() => categoryId = c.id),
                   ),
-                ActionChip(
-                  avatar: const Icon(Icons.add, size: 18),
-                  label: const Text('নতুন'),
-                  onPressed: () async {
+                _CatChip(
+                  label: tr('নতুন', 'New'),
+                  icon: Icons.add_rounded,
+                  selected: false,
+                  color: accent,
+                  onColor: onAccent,
+                  onTap: () async {
                     final c = await showNewCategoryDialog(context);
                     if (c != null) setState(() => categoryId = c.id);
                   },
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
 
             // নোট (আগের নোট থেকে সাজেশন)
             Autocomplete<String>(
@@ -305,7 +362,10 @@ class _EntrySheetState extends State<EntrySheet> {
                   focusNode: focus,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (v) => noteText = v,
-                  decoration: const InputDecoration(hintText: 'নোট (ঐচ্ছিক)', prefixIcon: Icon(Icons.notes)),
+                  decoration: InputDecoration(
+                    hintText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
+                    prefixIcon: const Icon(Icons.notes_rounded),
+                  ),
                 );
               },
             ),
@@ -318,8 +378,8 @@ class _EntrySheetState extends State<EntrySheet> {
                   flex: 3,
                   child: OutlinedButton.icon(
                     onPressed: _pickDate,
-                    icon: const Icon(Icons.event, size: 18),
-                    label: Text(fmtDateLong(dateTime)),
+                    icon: const Icon(Icons.event_rounded, size: 18),
+                    label: Text(fmtDateLong(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -327,8 +387,8 @@ class _EntrySheetState extends State<EntrySheet> {
                   flex: 2,
                   child: OutlinedButton.icon(
                     onPressed: _pickTime,
-                    icon: const Icon(Icons.schedule, size: 18),
-                    label: Text(fmtTime(dateTime)),
+                    icon: const Icon(Icons.schedule_rounded, size: 18),
+                    label: Text(fmtTime(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
               ],
@@ -337,50 +397,128 @@ class _EntrySheetState extends State<EntrySheet> {
             if (error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(error!, style: const TextStyle(color: AppColors.negative, fontWeight: FontWeight.w600)),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w700),
+                ),
               ),
             if (savedInfo != null && error == null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(savedInfo!, style: const TextStyle(color: AppColors.brandGreen, fontWeight: FontWeight.w600)),
+                child: Text(
+                  savedInfo!,
+                  style: TextStyle(color: AppColors.credit(context), fontWeight: FontWeight.w700),
+                ),
               ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
             Row(
               children: [
-                if (!editing) ...[
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                      onPressed: saving ? null : () => _save(another: true),
-                      child: const Text('সেভ করে আরেকটা'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ] else ...[
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('বাতিল'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ],
                 Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(50),
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                    onPressed: saving ? null : () => editing ? Navigator.pop(context) : _save(another: true),
+                    child: Text(
+                      editing ? tr('বাতিল', 'Cancel') : tr('সেভ করে আরেকটা', 'Save & add another'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: saving ? null : () => _save(another: false),
-                    child: const Text('সেভ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: BigButton(
+                    label: tr('সেভ', 'Save'),
+                    icon: Icons.check_rounded,
+                    color: isCredit ? null : AppColors.brandGold,
+                    textColor: onAccent,
+                    onTap: saving ? null : () => _save(another: false),
                   ),
                 ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OpKey extends StatelessWidget {
+  const _OpKey({required this.op, required this.onTap});
+  final String op;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: SizedBox(
+          width: 42,
+          height: 36,
+          child: Center(
+            child: Text(op, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CatChip extends StatelessWidget {
+  const _CatChip({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onColor,
+    required this.onTap,
+    this.icon,
+  });
+  final String label;
+  final bool selected;
+  final Color color;
+  final Color onColor;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        color: selected ? color : (dark ? Colors.white.withValues(alpha: 0.06) : Colors.white),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: selected ? color : scheme.outlineVariant),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 18, color: scheme.onSurface), const SizedBox(width: 4)],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? onColor : scheme.onSurface,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

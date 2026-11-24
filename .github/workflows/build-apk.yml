@@ -31,15 +31,34 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
-      # build-number প্রতিবার বাড়ে, তাই নতুন APK পুরনোটার উপর আপডেট হিসেবে বসে
-      - name: Build release APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+      # build-number প্রতিবার বাড়ে, তাই নতুন APK পুরনোটার উপর আপডেট হিসেবে বসে।
+      # split-per-abi: প্রতিটা ফোন-ধরনের জন্য আলাদা ছোট APK (সব একসাথে ~৫৫ MB-এর বদলে ~১৫ MB)।
+      - name: Build release APKs
+        run: >
+          flutter build apk --release --split-per-abi
+          --obfuscate --split-debug-info=build/symbols
+          --build-number=${{ github.run_number }}
 
-      - name: Rename APK
+      - name: Rename APKs
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cp build/app/outputs/flutter-apk/app-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}.apk"
+          OUT=build/app/outputs/flutter-apk
+          cp $OUT/app-arm64-v8a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}.apk"
+          cp $OUT/app-armeabi-v7a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}-old-phones.apk"
+          ls -la halal-hisab-*.apk
+
+      # নিরাপত্তা যাচাই: APK কোন কোন অনুমতি চায় তা লগে দেখায়; INTERNET থাকলে বিল্ড ব্যর্থ হয়
+      - name: Check APK permissions
+        run: |
+          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          for f in halal-hisab-*.apk; do
+            echo "== $f"
+            $AAPT dump permissions "$f" | tee perms.txt
+            if grep -q 'android.permission.INTERNET' perms.txt; then
+              echo "::error::$f asks for INTERNET permission"; exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -53,7 +72,8 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: হালাল হিসাব ${{ env.VERSION }} (বিল্ড ${{ github.run_number }})
           body: |
-            ফোনে ইনস্টল করতে নিচের Assets থেকে .apk ফাইলটা ডাউনলোড করে খুলুন।
+            ফোনে ইনস্টল করতে নিচের Assets থেকে প্রথম .apk ফাইলটা (old-phones লেখা নয়) ডাউনলোড করে খুলুন।
+            ২০১৭ সালের আগের খুব পুরনো ফোন হলে old-phones লেখা ফাইলটা নিন।
             আগের ভার্সনের উপর ইনস্টল করলে ডাটা থেকে যায়।
           files: halal-hisab-*.apk
           make_latest: true

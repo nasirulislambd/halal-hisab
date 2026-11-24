@@ -1,8 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/filters/period.dart';
+import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/utils/bn_date.dart';
 import 'package:halal_hisab/utils/money.dart';
 
 void main() {
+  setUp(() {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = false;
+  });
+
   test('বাংলাদেশি ফরম্যাট', () {
     expect(formatMoney(286078500), '28,60,785');
     expect(formatMoney(305000), '3,050');
@@ -29,5 +36,18 @@ void main() {
     final lm = const PeriodSelection(PeriodKind.lastMonth).window(DateTime(2026, 1, 15));
     expect(lm.start, DateTime(2025, 12, 1));
     expect(lm.end, DateTime(2026, 1, 1));
+  });
+
+  test('বাংলা সংখ্যা ও ইংরেজি ভাষা', () {
+    Lang.bnDigits = true;
+    expect(formatMoney(286078500, withSymbol: true), '২৮,৬০,৭৮৫ ৳');
+    expect(fmtDate(DateTime(2026, 11, 24)), '২৪/১১/২০২৬');
+    expect(fmtTime(DateTime(2026, 11, 24, 15, 5)), 'বিকাল ৩:০৫');
+    expect(evaluateAmount('১৫০+৫০'), 20000);
+    Lang.language = AppLanguage.en;
+    expect(formatMoney(305000), '3,050');
+    expect(fmtDateLong(DateTime(2026, 11, 24)), '24 November 2026');
+    expect(fmtTime(DateTime(2026, 11, 24, 15, 5)), '3:05 PM');
+    expect(tr('আয়', 'Income'), 'Income');
   });
 }

@@ -30,3 +30,6 @@ android/key.properties
 # ব্যক্তিগত ডাটা
 *.csv
 *.pdf
+
+# স্ক্রিনশট টেস্টের ছবি (tool/screens_test.dart)
+tool/screens/

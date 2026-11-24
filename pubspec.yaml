@@ -2,7 +2,7 @@ name: halal_hisab
 description: "হালাল হিসাব — ব্যক্তিগত আয়-ব্যয়ের হিসাব (বিজ্ঞাপন ছাড়া, শুধু নিজের জন্য)"
 publish_to: 'none'
 
-version: 0.1.0+1
+version: 0.2.0+1
 
 environment:
   sdk: ^3.9.0
@@ -24,6 +24,33 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.7
 
 flutter:
   uses-material-design: true
+
+  # ফন্ট অ্যাপের ভেতরেই থাকে (ইন্টারনেট লাগে না)।
+  # Inter = ইংরেজি ও সংখ্যা, Hind Siliguri = বাংলা। দুটোই SIL Open Font License।
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Latin-400.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Latin-500.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-Latin-600.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Latin-700.ttf
+          weight: 700
+        - asset: assets/fonts/Inter-Latin-800.ttf
+          weight: 800
+    - family: HindSiliguri
+      fonts:
+        - asset: assets/fonts/HindSiliguri-Bengali-400.ttf
+          weight: 400
+        - asset: assets/fonts/HindSiliguri-Bengali-500.ttf
+          weight: 500
+        - asset: assets/fonts/HindSiliguri-Bengali-600.ttf
+          weight: 600
+        - asset: assets/fonts/HindSiliguri-Bengali-700.ttf
+          weight: 700

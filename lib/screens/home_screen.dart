@@ -1,83 +1,411 @@
 import 'package:flutter/material.dart';
 
 import '../categories/categories_screen.dart';
+import '../data/models.dart';
+import '../entry/entry_sheet.dart';
 import '../filters/filter_banner.dart';
 import '../filters/filter_sheet.dart';
 import '../filters/period_bar.dart';
 import '../import_export/backup_screen.dart';
+import '../l10n/lang.dart';
+import '../report/report_screen.dart';
+import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../widgets/glass.dart';
 import 'overview_screen.dart';
 import 'transactions_screen.dart';
 
-/// মূল স্ক্রিন: উপরে পিরিয়ড ও ফিল্টার, নিচে দুটি ট্যাব (সোয়াইপ করে বদলানো যায়)।
+/// মূল স্ক্রিন: উপরে নাম, পিরিয়ড ও ফিল্টার; মাঝে দুটি ট্যাব (ডানে-বামে সোয়াইপ
+/// করে বদলানো যায়); নিচে ভাসমান কাচের ডক (ট্যাব বদল ও নতুন লেনদেন)।
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final onBar = dark ? Theme.of(context).colorScheme.onSurface : AppColors.white;
-
     return DefaultTabController(
       length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('হালাল হিসাব', style: TextStyle(fontWeight: FontWeight.w700)),
-          actions: [
-            IconButton(
-              tooltip: 'ফিল্টার',
-              onPressed: () => showFilterSheet(context),
-              icon: Badge(
-                isLabelVisible: state.filterActive,
-                backgroundColor: AppColors.limeGreen,
-                smallSize: 10,
-                child: const Icon(Icons.filter_alt_outlined),
+      child: GlassBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBody: true,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                const _Header(),
+                if (!state.loaded) const LinearProgressIndicator(),
+                const PeriodBar(),
+                const FilterBanner(),
+                const Expanded(child: TabBarView(children: [OverviewScreen(), TransactionsScreen()])),
+              ],
+            ),
+          ),
+          bottomNavigationBar: const _Dock(),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 14, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('আসসালামু আলাইকুম', 'Assalamu Alaikum'),
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  tr('হালাল হিসাব', 'Halal Hisab'),
+                  style: TextStyle(
+                    fontSize: 26,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          GlassIconButton(
+            icon: Icons.tune_rounded,
+            tooltip: tr('ফিল্টার', 'Filter'),
+            badge: state.filterActive,
+            onTap: () => showFilterSheet(context),
+          ),
+          const SizedBox(width: 10),
+          Builder(
+            builder: (btnContext) => GlassIconButton(
+              icon: Icons.more_horiz_rounded,
+              tooltip: tr('আরও', 'More'),
+              onTap: () => _openMenu(btnContext),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openMenu(BuildContext btnContext) async {
+    final box = btnContext.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(btnContext).context.findRenderObject() as RenderBox;
+    final pos = RelativeRect.fromRect(
+      Rect.fromPoints(
+        box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay),
+        box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+    PopupMenuItem<String> item(String v, IconData icon, String text) => PopupMenuItem(
+      value: v,
+      child: Row(
+        children: [
+          Icon(icon, size: 22),
+          const SizedBox(width: 14),
+          Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+    final v = await showMenu<String>(
+      context: btnContext,
+      position: pos,
+      items: [
+        item('cat', Icons.category_outlined, tr('ক্যাটাগরি', 'Categories')),
+        item('pdf', Icons.picture_as_pdf_outlined, tr('PDF রিপোর্ট', 'PDF report')),
+        item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
+        item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
+      ],
+    );
+    if (v == null || !btnContext.mounted) return;
+    final Widget page = switch (v) {
+      'cat' => const CategoriesScreen(),
+      'pdf' => const ReportScreen(),
+      'backup' => const BackupScreen(),
+      _ => const SettingsScreen(),
+    };
+    Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));
+  }
+}
+
+/// নিচের ভাসমান ডক: দুই ট্যাবের সুইচ আর + বাটন।
+class _Dock extends StatelessWidget {
+  const _Dock();
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = DefaultTabController.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(30),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.35 : 0.07),
+                      blurRadius: 20,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Glass(
+                  radius: 30,
+                  opacity: dark ? 0.16 : 0.86,
+                  padding: const EdgeInsets.all(5),
+                  child: AnimatedBuilder(
+                    animation: ctrl.animation!,
+                    builder: (context, _) {
+                      final pos = ctrl.animation!.value; // 0..1
+                      return SizedBox(
+                        height: 50,
+                        child: LayoutBuilder(
+                          builder: (context, c) {
+                            final w = c.maxWidth / 2;
+                            return Stack(
+                              children: [
+                                Positioned(
+                                  left: w * pos,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: w,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: dark ? AppColors.limeGreen : AppColors.deepGreen,
+                                      borderRadius: BorderRadius.circular(25),
+                                    ),
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    for (var i = 0; i < 2; i++)
+                                      Expanded(
+                                        child: _DockTab(
+                                          icon: i == 0 ? Icons.donut_large_rounded : Icons.receipt_long_rounded,
+                                          label: i == 0 ? tr('সারসংক্ষেপ', 'Overview') : tr('লেনদেন', 'Transactions'),
+                                          selected: (pos - i).abs() < 0.5,
+                                          onTap: () => ctrl.animateTo(i),
+                                          selectedColor: dark ? AppColors.ink : Colors.white,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
-            PopupMenuButton<String>(
-              tooltip: 'আরও',
-              onSelected: (v) {
-                final page = v == 'cat' ? const CategoriesScreen() : const BackupScreen();
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'cat',
-                  child: ListTile(leading: Icon(Icons.category_outlined), title: Text('ক্যাটাগরি')),
+            const SizedBox(width: 12),
+            _AddButton(onTap: () => chooseEntryType(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DockTab extends StatelessWidget {
+  const _DockTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.selectedColor,
+    required this.color,
+  });
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color selectedColor;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = selected ? selectedColor : color;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox.expand(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20, color: c),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: c, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tr('নতুন লেনদেন', 'New transaction'),
+      child: Container(
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [AppColors.limeGreen, AppColors.brandGreen],
+          ),
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(color: AppColors.brandGreen.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// + চাপলে: খরচ না আয়?
+void chooseEntryType(BuildContext context) {
+  showModalBottomSheet(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 14),
+              child: Text(
+                tr('কী যোগ করবেন?', 'What would you like to add?'),
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _BigChoice(
+                    label: tr('খরচ', 'Expense'),
+                    icon: Icons.north_east_rounded,
+                    color: AppColors.expenseAccent,
+                    textColor: AppColors.onExpenseAccent,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      showEntrySheet(context, type: TxType.debit);
+                    },
+                  ),
                 ),
-                PopupMenuItem(
-                  value: 'backup',
-                  child: ListTile(
-                      leading: Icon(Icons.save_alt_outlined), title: Text('ব্যাকআপ ও রিস্টোর')),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _BigChoice(
+                    label: tr('আয়', 'Income'),
+                    icon: Icons.south_west_rounded,
+                    gradient: AppColors.greenGradient,
+                    textColor: Colors.white,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      showEntrySheet(context, type: TxType.credit);
+                    },
+                  ),
                 ),
               ],
             ),
           ],
-          bottom: TabBar(
-            labelColor: onBar,
-            unselectedLabelColor: onBar.withValues(alpha: 0.65),
-            indicatorColor: AppColors.limeGreen,
-            indicatorWeight: 3,
-            labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            tabs: const [
-              Tab(text: 'সারসংক্ষেপ'),
-              Tab(text: 'লেনদেন'),
-            ],
-          ),
         ),
-        body: Column(
-          children: [
-            if (!state.loaded) const LinearProgressIndicator(),
-            const PeriodBar(),
-            const FilterBanner(),
-            const Expanded(
-              child: TabBarView(
-                children: [OverviewScreen(), TransactionsScreen()],
-              ),
+      ),
+    ),
+  );
+}
+
+class _BigChoice extends StatelessWidget {
+  const _BigChoice({
+    required this.label,
+    required this.icon,
+    required this.textColor,
+    required this.onTap,
+    this.color,
+    this.gradient,
+  });
+  final String label;
+  final IconData icon;
+  final Color? color;
+  final Gradient? gradient;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(color: color, gradient: gradient, borderRadius: BorderRadius.circular(24)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 26),
+            child: Column(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: textColor.withValues(alpha: 0.14), shape: BoxShape.circle),
+                  child: Icon(icon, color: textColor, size: 28),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  label,
+                  style: TextStyle(color: textColor, fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../l10n/lang.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -66,8 +67,7 @@ class BackupService {
   BackupService(this.state);
   final AppState state;
 
-  static String _stamp(DateTime d) =>
-      '${d.year}${two(d.month)}${two(d.day)}_${two(d.hour)}${two(d.minute)}';
+  static String _stamp(DateTime d) => '${d.year}${two(d.month)}${two(d.day)}_${two(d.hour)}${two(d.minute)}';
 
   // ------------------------------------------------------------ এক্সপোর্ট
   String exportJson() {
@@ -97,14 +97,16 @@ class BackupService {
   String exportCsv() {
     final b = StringBuffer('date,time,type,category,note,amount\n');
     for (final t in state.allTransactions.reversed) {
-      b.writeln([
-        fmtDate(t.dateTime),
-        '${two(t.dateTime.hour)}:${two(t.dateTime.minute)}',
-        t.type.name,
-        _csvCell(state.categoryName(t.categoryId)),
-        _csvCell(t.note),
-        plainMoney(t.signedAmount),
-      ].join(','));
+      b.writeln(
+        [
+          '${two(t.dateTime.day)}/${two(t.dateTime.month)}/${t.dateTime.year}', // সবসময় ইংরেজি সংখ্যা
+          '${two(t.dateTime.hour)}:${two(t.dateTime.minute)}',
+          t.type.name,
+          _csvCell(state.categoryName(t.categoryId)),
+          _csvCell(t.note),
+          plainMoney(t.signedAmount),
+        ].join(','),
+      );
     }
     return b.toString();
   }
@@ -140,7 +142,7 @@ class BackupService {
   ImportBundle _parseJson(String content) {
     final data = jsonDecode(content);
     if (data is! Map || data['app'] != 'halal_hisab') {
-      throw const FormatException('এটা হালাল হিসাবের ব্যাকআপ ফাইল নয়');
+      throw FormatException(tr('এটা হালাল হিসাবের ব্যাকআপ ফাইল নয়', 'This is not a Halal Hisab backup file'));
     }
     final colors = <String, int>{};
     for (final c in (data['categories'] as List? ?? [])) {
@@ -148,21 +150,25 @@ class BackupService {
     }
     final rows = <ImportRow>[];
     for (final t in (data['transactions'] as List? ?? [])) {
-      rows.add(ImportRow(
-        type: t['type'] == 'credit' ? TxType.credit : TxType.debit,
-        amount: (t['amount'] as num).toInt(),
-        dateTime: DateTime.parse(t['dateTime'] as String),
-        category: (t['category'] as String?)?.trim().isNotEmpty == true ? (t['category'] as String).trim() : 'অন্যান্য',
-        note: (t['note'] as String?) ?? '',
-        createdAt: DateTime.tryParse((t['createdAt'] as String?) ?? ''),
-      ));
+      rows.add(
+        ImportRow(
+          type: t['type'] == 'credit' ? TxType.credit : TxType.debit,
+          amount: (t['amount'] as num).toInt(),
+          dateTime: DateTime.parse(t['dateTime'] as String),
+          category: (t['category'] as String?)?.trim().isNotEmpty == true
+              ? (t['category'] as String).trim()
+              : tr('অন্যান্য', 'Others'),
+          note: (t['note'] as String?) ?? '',
+          createdAt: DateTime.tryParse((t['createdAt'] as String?) ?? ''),
+        ),
+      );
     }
     return ImportBundle(rows: rows, categoryColors: colors);
   }
 
   ImportBundle _parseCsv(String content) {
     final lines = _splitCsv(content);
-    if (lines.isEmpty) throw const FormatException('ফাইল খালি');
+    if (lines.isEmpty) throw FormatException(tr('ফাইল খালি', 'The file is empty'));
     final header = lines.first.map((h) => h.trim().toLowerCase()).toList();
     int col(List<String> names) => header.indexWhere((h) => names.contains(h));
     final iDate = col(['date', 'তারিখ']);
@@ -172,7 +178,9 @@ class BackupService {
     final iNote = col(['note', 'নোট']);
     final iAmount = col(['amount', 'টাকা', 'amount (৳)']);
     if (iDate < 0 || iAmount < 0) {
-      throw const FormatException('CSV-তে অন্তত date ও amount কলাম লাগবে');
+      throw FormatException(
+        tr('CSV-তে অন্তত date ও amount কলাম লাগবে', 'The CSV needs at least date and amount columns'),
+      );
     }
     // category কলাম না থাকলে "type" কলামকেই ক্যাটাগরি ধরা হয় (পুরনো অ্যাপের মতো)
     final catCol = iCat >= 0 ? iCat : iType;
@@ -199,15 +207,17 @@ class BackupService {
           type = signed < 0 ? TxType.debit : TxType.credit;
         }
         final cat = at(catCol);
-        rows.add(ImportRow(
-          type: type,
-          amount: signed.abs(),
-          dateTime: date,
-          category: cat.isEmpty ? 'অন্যান্য' : cat,
-          note: at(iNote),
-        ));
+        rows.add(
+          ImportRow(
+            type: type,
+            amount: signed.abs(),
+            dateTime: date,
+            category: cat.isEmpty ? tr('অন্যান্য', 'Others') : cat,
+            note: at(iNote),
+          ),
+        );
       } catch (_) {
-        errors.add('লাইন ${n + 1}: ${r.join(',')}');
+        errors.add('${tr('লাইন', 'Line')} ${nd(n + 1)}: ${r.join(',')}');
       }
     }
     return ImportBundle(rows: rows, errors: errors);
@@ -258,8 +268,7 @@ class BackupService {
     return dup;
   }
 
-  int countNewCategories(ImportBundle b) =>
-      b.categoryNames.where((n) => state.findCategoryByName(n) == null).length;
+  int countNewCategories(ImportBundle b) => b.categoryNames.where((n) => state.findCategoryByName(n) == null).length;
 
   Map<String, int> _existingKeys() {
     final m = <String, int>{};
@@ -316,15 +325,17 @@ class BackupService {
         skipped++;
         continue;
       }
-      toInsert.add(Txn(
-        type: r.type,
-        amount: r.amount,
-        dateTime: r.dateTime,
-        categoryId: await catId(r.category),
-        note: r.note,
-        source: source,
-        createdAt: r.createdAt ?? now,
-      ));
+      toInsert.add(
+        Txn(
+          type: r.type,
+          amount: r.amount,
+          dateTime: r.dateTime,
+          categoryId: await catId(r.category),
+          note: r.note,
+          source: source,
+          createdAt: r.createdAt ?? now,
+        ),
+      );
     }
     await db.insertTxns(toInsert);
     await state.reload();

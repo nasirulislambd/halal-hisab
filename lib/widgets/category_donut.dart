@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../state/app_state.dart';
+import '../l10n/lang.dart';
 import '../theme/app_colors.dart';
 import '../utils/money.dart';
 
@@ -30,28 +31,29 @@ class CategoryDonut extends StatelessWidget {
     final smallPct = small.fold<double>(0, (a, s) => a + s.percent);
     final shown = <CategorySlice>[...big];
     if (small.isNotEmpty) {
-      final others = CategorySlice(
-        categoryId: null,
-        name: 'অন্যান্য',
-        type: small.first.type,
-        amount: small.fold(0, (a, s) => a + s.amount),
-        count: small.fold(0, (a, s) => a + s.count),
-      )
-        ..percent = smallPct
-        ..color = AppColors.others;
+      final others =
+          CategorySlice(
+              categoryId: null,
+              name: tr('অন্যান্য', 'Others'),
+              type: small.first.type,
+              amount: small.fold(0, (a, s) => a + s.amount),
+              count: small.fold(0, (a, s) => a + s.count),
+            )
+            ..percent = smallPct
+            ..color = AppColors.others;
       shown.add(others);
     }
     final scheme = Theme.of(context).colorScheme;
 
     return AspectRatio(
-      aspectRatio: 1.25,
+      aspectRatio: 1.3,
       child: Stack(
         alignment: Alignment.center,
         children: [
           PieChart(
             PieChartData(
-              sectionsSpace: 2,
-              centerSpaceRadius: 72,
+              sectionsSpace: 3,
+              centerSpaceRadius: 78,
               startDegreeOffset: -90,
               pieTouchData: PieTouchData(
                 touchCallback: (event, response) {
@@ -67,14 +69,10 @@ class CategoryDonut extends StatelessWidget {
                   PieChartSectionData(
                     value: s.amount.toDouble(),
                     color: s.color,
-                    radius: 46,
-                    showTitle: s.percent >= 6,
-                    title: '${s.percent.toStringAsFixed(s.percent >= 10 ? 0 : 1)}%',
-                    titleStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _onColor(s.color),
-                    ),
+                    radius: 34,
+                    showTitle: s.percent >= 8,
+                    title: '${nd(s.percent.toStringAsFixed(0))}%',
+                    titleStyle: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _onColor(s.color)),
                   ),
               ],
             ),
@@ -82,15 +80,23 @@ class CategoryDonut extends StatelessWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(centerLabel, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+              Text(
+                centerLabel,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 2),
               SizedBox(
-                width: 130,
+                width: 140,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     formatMoney(centerAmount, withSymbol: true),
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color: centerAmount < 0 ? AppColors.negative(context) : scheme.onSurface,
+                    ),
                   ),
                 ),
               ),
