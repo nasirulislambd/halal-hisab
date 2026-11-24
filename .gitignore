@@ -1,0 +1,31 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+.metadata
+
+# Android
+android/.gradle/
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+android/app/debug
+android/app/profile
+android/app/release
+*.apk
+*.aab
+
+# সাইনিং কী কখনো রিপোতে নয়
+android/key.properties
+*.jks
+*.keystore
+
+# ব্যক্তিগত ডাটা
+*.csv
+*.pdf

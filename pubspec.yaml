@@ -1,0 +1,29 @@
+name: halal_hisab
+description: "হালাল হিসাব — ব্যক্তিগত আয়-ব্যয়ের হিসাব (বিজ্ঞাপন ছাড়া, শুধু নিজের জন্য)"
+publish_to: 'none'
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.9.0
+
+# TODO: প্রথম সফল বিল্ডের পর `any`-এর জায়গায় নির্দিষ্ট ভার্সন বসাতে হবে।
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  sqflite: any
+  path: any
+  path_provider: any
+  fl_chart: any
+  file_picker: any
+  share_plus: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true

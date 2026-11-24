@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+
+import '../state/app_state.dart';
+import '../utils/bn_date.dart';
+import 'filter_criteria.dart';
+
+Future<void> showFilterSheet(BuildContext context) {
+  return showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => const FilterSheet(),
+  );
+}
+
+/// ফিল্টারের ৪টি অংশ: তারিখ, ধরন, ক্যাটাগরি, নোট। প্রতিটি আলাদা চালু/বন্ধ।
+class FilterSheet extends StatefulWidget {
+  const FilterSheet({super.key});
+
+  @override
+  State<FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<FilterSheet> {
+  late FilterCriteria f;
+  late final TextEditingController noteCtrl;
+  final catSearch = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    f = AppScope.read(context).filter;
+    noteCtrl = TextEditingController(text: f.note);
+  }
+
+  @override
+  void dispose() {
+    noteCtrl.dispose();
+    catSearch.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate(bool isFrom) async {
+    final now = DateTime.now();
+    final init = (isFrom ? f.from : f.to) ?? now;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: init,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (d == null) return;
+    setState(() => f = isFrom ? f.copyWith(from: d, useDate: true) : f.copyWith(to: d, useDate: true));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final text = Theme.of(context).textTheme;
+    final q = catSearch.text.trim().toLowerCase();
+    final cats = state.categoriesByUsage().where((c) => q.isEmpty || c.name.toLowerCase().contains(q)).toList();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.9,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        builder: (context, scroll) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Expanded(child: Text('ফিল্টার', style: text.titleLarge)),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      f = FilterCriteria.empty;
+                      noteCtrl.clear();
+                    }),
+                    child: const Text('সব মুছুন'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                controller: scroll,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  // ১. তারিখ
+                  _section(
+                    title: 'তারিখ',
+                    subtitle: 'চালু থাকলে উপরের পিরিয়ডের বদলে এই তারিখ চলবে',
+                    value: f.useDate,
+                    onChanged: (v) => setState(() => f = f.copyWith(useDate: v)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pickDate(true),
+                            icon: const Icon(Icons.event, size: 18),
+                            label: Text(f.from == null ? 'থেকে' : fmtDate(f.from!)),
+                          ),
+                        ),
+                        const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–')),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pickDate(false),
+                            icon: const Icon(Icons.event, size: 18),
+                            label: Text(f.to == null ? 'পর্যন্ত' : fmtDate(f.to!)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // ২. ধরন
+                  _section(
+                    title: 'আয় / খরচ',
+                    value: f.useType,
+                    onChanged: (v) => setState(() => f = f.copyWith(useType: v)),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<TypeFilter>(
+                        segments: [
+                          for (final t in TypeFilter.values) ButtonSegment(value: t, label: Text(t.label)),
+                        ],
+                        selected: {f.type},
+                        onSelectionChanged: (s) => setState(() => f = f.copyWith(type: s.first, useType: true)),
+                        showSelectedIcon: false,
+                      ),
+                    ),
+                  ),
+                  // ৩. ক্যাটাগরি
+                  _section(
+                    title: 'ক্যাটাগরি',
+                    subtitle: f.categoryIds.isEmpty ? null : '${f.categoryIds.length}টি বাছাই করা',
+                    value: f.useCategories,
+                    onChanged: (v) => setState(() => f = f.copyWith(useCategories: v)),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: catSearch,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            hintText: 'ক্যাটাগরি খুঁজুন',
+                            prefixIcon: Icon(Icons.search),
+                            isDense: true,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: () => setState(() => f = f.copyWith(
+                                  useCategories: true,
+                                  categoryIds: {...f.categoryIds, ...cats.map((c) => c.id!)})),
+                              child: const Text('সব বাছুন'),
+                            ),
+                            TextButton(
+                              onPressed: () => setState(() => f = f.copyWith(categoryIds: {})),
+                              child: const Text('কোনোটাই না'),
+                            ),
+                          ],
+                        ),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 280),
+                          child: ListView(
+                            shrinkWrap: true,
+                            children: [
+                              for (final c in cats)
+                                CheckboxListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity: ListTileControlAffinity.leading,
+                                  title: Text(c.name),
+                                  secondary: Text('${state.usage[c.id] ?? 0}',
+                                      style: Theme.of(context).textTheme.bodySmall),
+                                  value: f.categoryIds.contains(c.id),
+                                  onChanged: (v) {
+                                    final s = {...f.categoryIds};
+                                    v == true ? s.add(c.id!) : s.remove(c.id);
+                                    setState(() => f = f.copyWith(categoryIds: s, useCategories: true));
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // ৪. নোট
+                  _section(
+                    title: 'নোট',
+                    subtitle: 'বড়/ছোট হাতের অক্ষর আলাদা ধরে না',
+                    value: f.useNote,
+                    onChanged: (v) => setState(() => f = f.copyWith(useNote: v)),
+                    child: TextField(
+                      controller: noteCtrl,
+                      onChanged: (v) => setState(() => f = f.copyWith(note: v, useNote: true)),
+                      decoration: const InputDecoration(
+                        hintText: 'যেমন: medicine',
+                        prefixIcon: Icon(Icons.notes),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    onPressed: () {
+                      AppScope.read(context).setFilter(f);
+                      Navigator.pop(context);
+                    },
+                    icon: const Icon(Icons.check),
+                    label: Text(f.isEmpty ? 'ফিল্টার ছাড়া দেখুন' : 'ফিল্টার চালু করুন'),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _section({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required Widget child,
+  }) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CheckboxListTile(
+              value: value,
+              onChanged: (v) => onChanged(v ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: subtitle == null ? null : Text(subtitle),
+              contentPadding: EdgeInsets.zero,
+            ),
+            AnimatedOpacity(
+              duration: const Duration(milliseconds: 150),
+              opacity: value ? 1 : 0.45,
+              child: Padding(padding: const EdgeInsets.only(left: 12), child: child),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
