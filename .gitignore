@@ -24,6 +24,7 @@ android/app/release
 # সাইনিং কী কখনো রিপোতে নয়
 android/key.properties
 *.jks
+!android/app/halal_hisab_shared.jks
 *.keystore
 
 # ব্যক্তিগত ডাটা

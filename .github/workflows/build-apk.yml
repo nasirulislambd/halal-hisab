@@ -1,9 +1,15 @@
 name: Build APK
 
+# main-এ প্রতিবার push করলে নতুন APK তৈরি হয় এবং Releases পাতায় যোগ হয়।
+# Actions পাতা থেকে "Run workflow" চেপেও হাতে চালানো যায়।
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -19,20 +25,35 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.1'
           cache: true
-
-      # android/ ফোল্ডার এখনো রিপোতে না থাকলে তৈরি করে নেয়
-      - name: Create Android platform files if missing
-        run: |
-          if [ ! -d android ]; then
-            flutter create --platforms android --org com.nasirulislam --project-name halal_hisab .
-          fi
 
       - run: flutter pub get
       - run: flutter test
-      - run: flutter build apk --release
+
+      # build-number প্রতিবার বাড়ে, তাই নতুন APK পুরনোটার উপর আপডেট হিসেবে বসে
+      - name: Build release APK
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Rename APK
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp build/app/outputs/flutter-apk/app-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: halal-hisab-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: halal-hisab-*.apk
+
+      - name: Publish to Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: হালাল হিসাব ${{ env.VERSION }} (বিল্ড ${{ github.run_number }})
+          body: |
+            ফোনে ইনস্টল করতে নিচের Assets থেকে .apk ফাইলটা ডাউনলোড করে খুলুন।
+            আগের ভার্সনের উপর ইনস্টল করলে ডাটা থেকে যায়।
+          files: halal-hisab-*.apk
+          make_latest: true

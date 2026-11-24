@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -54,12 +53,13 @@ class _BackupScreenState extends State<BackupScreen> {
         final name = csv ? s.csvFileName() : s.jsonFileName();
         // CSV-এর শুরুতে BOM দিলে Excel বাংলা ঠিকমতো দেখায়
         final bytes = Uint8List.fromList(utf8.encode(csv ? '﻿$content' : content));
-        final path = await FilePicker.platform.saveFile(
+        final saved = await FilePicker.saveFile(
           dialogTitle: 'কোথায় সেভ করবেন?',
           fileName: name,
           bytes: bytes,
+          mimeType: csv ? 'text/csv' : 'application/json',
         );
-        if (path == null) return;
+        if (saved == null) return;
         if (!csv) await s.markExported();
         final l = await s.lastExport();
         if (!mounted) return;
@@ -81,15 +81,11 @@ class _BackupScreenState extends State<BackupScreen> {
       });
 
   Future<void> _import() async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.any,
-      withData: true,
-    );
-    if (picked == null || picked.files.isEmpty || !mounted) return;
-    final f = picked.files.first;
+    final f = await FilePicker.pickFile(type: FileType.any);
+    if (f == null || !mounted) return;
     String content;
     try {
-      final bytes = f.bytes ?? await File(f.path!).readAsBytes();
+      final bytes = await f.readAsBytes();
       content = utf8.decode(bytes, allowMalformed: true);
     } catch (e) {
       _snack('ফাইল পড়া যায়নি: $e');
