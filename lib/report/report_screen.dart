@@ -17,10 +17,13 @@ import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
 import 'report_renderer.dart';
+import 'report_xlsx.dart';
 
 enum _Range { current, all, custom }
 
-/// PDF report: period (current view / all / chosen dates), income/expense, categories,
+enum _Format { pdf, excel }
+
+/// PDF or Excel report: period (current view / all / chosen dates), income/expense, categories,
 /// arranged by date or by category.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -36,6 +39,7 @@ class _ReportScreenState extends State<ReportScreen> {
   TypeFilter type = TypeFilter.both;
   Set<int> cats = {}; // empty = all
   bool byCategory = false;
+  _Format format = _Format.pdf;
 
   bool busy = false;
   String? progress;
@@ -97,15 +101,27 @@ class _ReportScreenState extends State<ReportScreen> {
       progress = tr('সাজানো হচ্ছে…', 'Preparing…');
     });
     try {
-      final r = ReportRenderer(
-        ReportData(
-          txns: _selected(s),
-          categories: s.categoryById,
-          rangeText: _rangeText(s),
-          filterText: _filterText(s),
-          groupByCategory: byCategory,
-        ),
+      final data = ReportData(
+        txns: _selected(s),
+        categories: s.categoryById,
+        rangeText: _rangeText(s),
+        filterText: _filterText(s),
+        groupByCategory: byCategory,
       );
+      final now = DateTime.now();
+      final stamp = '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
+      if (format == _Format.excel) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        final bytes = buildReportXlsx(data);
+        if (!mounted) return;
+        setState(() {
+          pdf = bytes;
+          pages = 0;
+          fileName = 'halal-hisab-report-$stamp.xlsx';
+        });
+        return;
+      }
+      final r = ReportRenderer(data);
       final bytes = await r.build(
         onProgress: (d, t) {
           if (mounted) {
@@ -113,13 +129,11 @@ class _ReportScreenState extends State<ReportScreen> {
           }
         },
       );
-      final now = DateTime.now();
       if (!mounted) return;
       setState(() {
         pdf = Uint8List.fromList(bytes);
         pages = r.pageCount;
-        fileName =
-            'halal-hisab-report-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}.pdf';
+        fileName = 'halal-hisab-report-$stamp.pdf';
       });
     } catch (e) {
       if (mounted) _snack('${tr('সমস্যা হয়েছে', 'Something went wrong')}: $e');
@@ -133,13 +147,16 @@ class _ReportScreenState extends State<ReportScreen> {
     }
   }
 
+  static const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  String get _mime => fileName.endsWith('.xlsx') ? _xlsxMime : 'application/pdf';
+
   Future<void> _share() async {
     final dir = await getTemporaryDirectory();
     final f = File(p.join(dir.path, fileName));
     await f.writeAsBytes(pdf!, flush: true);
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(f.path, mimeType: 'application/pdf')],
+        files: [XFile(f.path, mimeType: _mime)],
         subject: tr('হালাল হিসাব রিপোর্ট', 'Halal Hisab report'),
       ),
     );
@@ -150,7 +167,7 @@ class _ReportScreenState extends State<ReportScreen> {
       dialogTitle: tr('কোথায় সেভ করবেন?', 'Where to save?'),
       fileName: fileName,
       bytes: pdf!,
-      mimeType: 'application/pdf',
+      mimeType: _mime,
     );
     if (saved != null && mounted) _snack('${tr('সেভ হয়েছে', 'Saved')}: $fileName');
   }
@@ -195,12 +212,38 @@ class _ReportScreenState extends State<ReportScreen> {
     final text = Theme.of(context).textTheme;
 
     return GlassPage(
-      title: tr('PDF রিপোর্ট', 'PDF report'),
+      title: tr('রিপোর্ট', 'Report'),
       body: AbsorbPointer(
         absorbing: busy,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
           children: [
+            SectionLabel(tr('ফাইলের ধরন', 'File type')),
+            SoftCard(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PillToggle<_Format>(
+                    values: _Format.values,
+                    selected: format,
+                    label: (f) => f == _Format.pdf ? 'PDF' : 'Excel (.xlsx)',
+                    onChanged: (f) => _changed(() => format = f),
+                    dense: true,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    format == _Format.pdf
+                        ? tr('পড়া, প্রিন্ট বা কাউকে পাঠানোর জন্য।', 'To read, print or send to someone.')
+                        : tr(
+                            'Excel / Google Sheets-এ খোলা যায়, আর এই ফাইল আবার হালাল হিসাবে ইমপোর্টও করা যায়।',
+                            'Opens in Excel / Google Sheets, and can be imported back into Halal Hisab.',
+                          ),
+                    style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
             SectionLabel(tr('কোন সময়ের হিসাব', 'Which period')),
             SoftCard(
               padding: const EdgeInsets.all(14),
@@ -299,8 +342,12 @@ class _ReportScreenState extends State<ReportScreen> {
             const SizedBox(height: 16),
             if (pdf == null)
               BigButton(
-                label: busy ? (progress ?? '') : tr('PDF তৈরি করুন', 'Create PDF'),
-                icon: busy ? null : Icons.picture_as_pdf_rounded,
+                label: busy
+                    ? (progress ?? '')
+                    : (format == _Format.pdf
+                          ? tr('PDF তৈরি করুন', 'Create PDF')
+                          : tr('Excel তৈরি করুন', 'Create Excel')),
+                icon: busy ? null : (format == _Format.pdf ? Icons.picture_as_pdf_rounded : Icons.grid_on_rounded),
                 onTap: busy ? null : _generate,
               )
             else
@@ -313,12 +360,21 @@ class _ReportScreenState extends State<ReportScreen> {
                       children: [
                         const Icon(Icons.check_circle_rounded, color: AppColors.brandGreen, size: 28),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(tr('PDF তৈরি হয়েছে', 'PDF is ready'), style: text.titleMedium)),
+                        Expanded(
+                          child: Text(
+                            format == _Format.pdf
+                                ? tr('PDF তৈরি হয়েছে', 'PDF is ready')
+                                : tr('Excel ফাইল তৈরি হয়েছে', 'Excel file is ready'),
+                            style: text.titleMedium,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '$fileName\n${tr('${nd(pages)} পৃষ্ঠা', '$pages pages')} · ${nd((pdf!.length / 1024 / 1024).toStringAsFixed(1))} MB',
+                      pages > 0
+                          ? '$fileName\n${tr('${nd(pages)} পৃষ্ঠা', '$pages pages')} · ${nd((pdf!.length / 1024 / 1024).toStringAsFixed(1))} MB'
+                          : '$fileName\n${nd((pdf!.length / 1024).toStringAsFixed(0))} KB',
                       style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                     ),
                     const SizedBox(height: 14),
@@ -348,8 +404,8 @@ class _ReportScreenState extends State<ReportScreen> {
             const SizedBox(height: 12),
             Text(
               tr(
-                'PDF শুধু আপনার ফোনেই তৈরি হয়। শেয়ার বা সেভ না করলে কোথাও যায় না।',
-                'The PDF is made on your phone and goes nowhere unless you share or save it.',
+                'ফাইল শুধু আপনার ফোনেই তৈরি হয়। শেয়ার বা সেভ না করলে কোথাও যায় না।',
+                'The file is made on your phone and goes nowhere unless you share or save it.',
               ),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),

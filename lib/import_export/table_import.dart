@@ -514,6 +514,16 @@ const _months = {
 /// 31-Dec-24, Excel day numbers (45657), and a time after the date.
 /// Returns (date, hasTime) or null.
 (DateTime, bool)? parseDateLoose(String input, DateOrder order) {
+  final r = _parseDate(input, order);
+  if (r != null) return r;
+  // "12. 04/07/2026": a row number in front of the date (PDF with an unnamed No. column)
+  final m = _rowNumber.firstMatch(_asciiDigits(input).trim());
+  return m == null ? null : _parseDate(m.group(1)!, order);
+}
+
+final _rowNumber = RegExp(r'^#?\d{1,6}[.)]\s+(\d.*)$');
+
+(DateTime, bool)? _parseDate(String input, DateOrder order) {
   var s = _asciiDigits(input).trim();
   if (s.isEmpty) return null;
   // Excel serial number
@@ -621,7 +631,9 @@ TxType? typeWord(String v) {
 DateOrder detectDateOrder(RawTable t, int col, bool hasHeader) {
   var dmy = false, mdy = false;
   for (var r = hasHeader ? 1 : 0; r < t.rows.length; r++) {
-    final m = RegExp(r'^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}').firstMatch(_asciiDigits(t.cell(r, col)));
+    var v = _asciiDigits(t.cell(r, col));
+    v = _rowNumber.firstMatch(v)?.group(1) ?? v;
+    final m = RegExp(r'^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}').firstMatch(v);
     if (m == null) continue;
     if (int.parse(m.group(1)!) > 12) dmy = true;
     if (int.parse(m.group(2)!) > 12) mdy = true;

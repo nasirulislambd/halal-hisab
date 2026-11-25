@@ -126,7 +126,7 @@ class _Header extends StatelessWidget {
       position: pos,
       items: [
         item('cat', Icons.category_outlined, tr('ক্যাটাগরি', 'Categories')),
-        item('pdf', Icons.picture_as_pdf_outlined, tr('PDF রিপোর্ট', 'PDF report')),
+        item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
       ],

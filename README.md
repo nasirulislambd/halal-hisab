@@ -25,7 +25,7 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 * Transaction list grouped by day. No swipe-to-delete; deleting always asks first.
 * Period chips (this week, this month, last month, this year, all, custom) and a filter
   (date, type, category, note text) with an on/off switch.
-* PDF report by date or by category.
+* Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
@@ -84,6 +84,11 @@ The last 10 backups are kept in Drive.
   protected PDFs cannot be read.
 * **Merge** never adds the same transaction twice, and **Undo this import** removes only
   the rows of that import.
+* **Any other file, with a free AI chat**: under Import there is a master prompt with a
+  **Copy prompt** button. Paste it into ChatGPT, Gemini or Claude together with the file
+  (PDF, bank statement, photo…); the AI answers with a CSV in the format below plus a row
+  count and totals to check. Import that CSV file, or copy its text and use
+  **Paste CSV text**. The app itself never contacts an AI.
 
 The simple CSV format the app itself exports:
 

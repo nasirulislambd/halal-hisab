@@ -13,6 +13,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../widgets/glass.dart';
+import 'ai_prompt.dart';
 import 'backup_service.dart';
 import 'import_flow.dart';
 import 'import_screen.dart';
@@ -97,6 +98,20 @@ class _BackupScreenState extends State<BackupScreen> {
       return;
     }
     await _importBytes(f.name, bytes);
+  }
+
+  /// CSV text copied from an AI chat (see [showAiPromptSheet]).
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      _snack(tr('ক্লিপবোর্ডে কোনো লেখা নেই। আগে CSV লেখাটা কপি করুন।', 'Nothing copied yet. Copy the CSV text first.'));
+      return;
+    }
+    // AI chats often wrap the CSV in ``` code fences
+    final clean = text.split(RegExp(r'\r?\n')).where((l) => !l.trimLeft().startsWith('```')).join('\n');
+    await _importBytes('pasted.csv', Uint8List.fromList(utf8.encode(clean)));
   }
 
   /// A Halal Hisab JSON backup goes straight to the summary; any other file
@@ -421,7 +436,17 @@ class _BackupScreenState extends State<BackupScreen> {
                 ),
                 _import,
               ),
+              tile(
+                Icons.content_paste_rounded,
+                tr('CSV লেখা পেস্ট করুন', 'Paste CSV text'),
+                tr('AI চ্যাট থেকে কপি করা CSV লেখা', 'CSV text copied from an AI chat'),
+                _paste,
+              ),
             ]),
+            SectionLabel(
+              tr('আগে ফাইলটা হালাল হিসাবের ফরম্যাটে বানিয়ে নিন', 'First make your file in Halal Hisab format'),
+            ),
+            const AiPromptCard(),
           ],
         ),
       ),

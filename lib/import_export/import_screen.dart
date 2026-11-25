@@ -7,6 +7,7 @@ import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
+import 'ai_prompt.dart';
 import 'import_flow.dart';
 import 'table_import.dart';
 
@@ -432,6 +433,25 @@ class _ImportMappingScreenState extends State<ImportMappingScreen> {
                   const SizedBox(height: 6),
                 ],
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SoftCard(
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+              leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.brandGreen),
+              title: Text(
+                tr('সব লেনদেন আসেনি বা এলোমেলো?', 'Rows missing or mixed up?'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                tr(
+                  'AI প্রম্পট কপি করে ফাইলটা ফ্রি AI চ্যাটে দিন, ঠিক ফরম্যাটের CSV পাবেন।',
+                  'Copy the AI prompt and give this file to a free AI chat to get a clean CSV.',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => showAiPromptSheet(context),
             ),
           ),
           const SizedBox(height: 18),

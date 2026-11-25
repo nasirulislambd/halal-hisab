@@ -45,12 +45,33 @@ class PdfLine {
 }
 
 class PdfCell {
-  PdfCell(this.x0, this.x1, this.text, this.size);
+  PdfCell(this.x0, this.x1, this.text, this.size) : pieces = [PdfPiece(x0, x1, text)];
   double x0, x1;
   String text;
   final double size;
   double get center => (x0 + x1) / 2;
+
+  /// Runs of text inside the cell that were joined across a word-sized gap.
+  /// When two table columns sit close together (a long category next to its
+  /// note), the cell is split again at one of these gaps.
+  final List<PdfPiece> pieces;
 }
+
+class PdfPiece {
+  PdfPiece(this.x0, this.x1, this.text);
+  double x0, x1;
+  String text;
+  double get center => (x0 + x1) / 2;
+}
+
+String _cleanText(String t) => t
+    .replaceAll('\uFB00', 'ff')
+    .replaceAll('\uFB01', 'fi')
+    .replaceAll('\uFB02', 'fl')
+    .replaceAll('\uFB03', 'ffi')
+    .replaceAll('\uFB04', 'ffl')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 // ---------------------------------------------------------------- objects
 
@@ -1050,25 +1071,26 @@ List<PdfLine> buildLines(List<PdfTextItem> items) {
           if (gap < size * 0.12) {
             c.text += it.text;
             c.x1 = math.max(c.x1, it.xEnd);
+            c.pieces.last
+              ..text += it.text
+              ..x1 = math.max(c.pieces.last.x1, it.xEnd);
             continue;
           }
           if (gap < size * 0.9) {
             c.text += (c.text.endsWith(' ') || it.text.startsWith(' ')) ? it.text : ' ${it.text}';
             c.x1 = math.max(c.x1, it.xEnd);
+            c.pieces.add(PdfPiece(it.x, math.max(it.xEnd, it.x), it.text));
             continue;
           }
         }
         cells.add(PdfCell(it.x, math.max(it.xEnd, it.x), it.text, size));
       }
       for (final c in cells) {
-        c.text = c.text
-            .replaceAll('\uFB00', 'ff')
-            .replaceAll('\uFB01', 'fi')
-            .replaceAll('\uFB02', 'fl')
-            .replaceAll('\uFB03', 'ffi')
-            .replaceAll('\uFB04', 'ffl')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
+        c.text = _cleanText(c.text);
+        for (final p in c.pieces) {
+          p.text = _cleanText(p.text);
+        }
+        c.pieces.removeWhere((p) => p.text.isEmpty);
       }
       cells.removeWhere((c) => c.text.isEmpty);
       if (cells.isNotEmpty) lines.add(PdfLine(page, g.first.y, cells));
@@ -1140,6 +1162,32 @@ bool _isHeaderWord(String t) {
     if (r != null && i <= r) continue;
     final row = List<String>.filled(hdr.length, '');
     for (final c in l.cells) {
+      // A cell that runs over a column border may be two cells printed close
+      // together (a long category next to its note). Split it at its widest
+      // gap if the two sides then fall in different columns.
+      if (c.pieces.length > 1 && bounds.any((b) => c.x0 < b && c.x1 > b)) {
+        double gap(int j) => c.pieces[j].x0 - c.pieces[j - 1].x1;
+        var at = 1;
+        for (var j = 2; j < c.pieces.length; j++) {
+          if (gap(j) > gap(at)) at = j;
+        }
+        // the gap between two columns is clearly wider than the gaps between words
+        var second = 0.0;
+        for (var j = 1; j < c.pieces.length; j++) {
+          if (j != at && gap(j) > second) second = gap(j);
+        }
+        final clear = gap(at) >= c.size * 0.4 && gap(at) >= second * 2;
+        final left = c.pieces.sublist(0, at), right = c.pieces.sublist(at);
+        final kl = colOf(PdfCell(left.first.x0, left.last.x1, '', c.size));
+        final kr = colOf(PdfCell(right.first.x0, right.last.x1, '', c.size));
+        if (clear && kl != kr) {
+          for (final (col, part) in [(kl, left), (kr, right)]) {
+            final text = part.map((p) => p.text).join(' ');
+            row[col] = row[col].isEmpty ? text : '${row[col]} $text';
+          }
+          continue;
+        }
+      }
       final k = colOf(c);
       row[k] = row[k].isEmpty ? c.text : '${row[k]} ${c.text}';
     }

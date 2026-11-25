@@ -210,6 +210,24 @@ void main() {
     await _shot(tester, '9_backup');
   });
 
+  for (final bn in [false, true]) {
+    testWidgets('import section with AI prompt ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      await boot(tester, home: const BackupScreen());
+      await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
+      await _shot(tester, '12_import_ai_prompt_${bn ? 'bn' : 'en'}');
+    });
+  }
+
+  testWidgets('report excel', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const ReportScreen());
+    await tester.tap(find.text('Excel (.xlsx)'));
+    await _shot(tester, '13_report_excel');
+  });
+
   testWidgets('import mapping', (tester) async {
     Lang.language = AppLanguage.en;
     final table = readTable('bookkeeper_export.pdf', File('test/fixtures/sample_bookkeeper.pdf').readAsBytesSync());
