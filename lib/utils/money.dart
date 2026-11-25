@@ -1,13 +1,13 @@
-/// টাকার হিসাব পয়সায় (পূর্ণসংখ্যা) রাখা হয়, যাতে যোগফলে দশমিকের ভুল না হয়।
-/// 1 টাকা = 100 পয়সা।
+/// Money is kept in paisa (whole numbers), so sums never get decimal errors.
+/// 1 taka = 100 paisa.
 library;
 
 import '../l10n/lang.dart';
 
 const String taka = '৳';
 
-/// বাংলাদেশি ফরম্যাট: 2860785 টাকা -> "28,60,785"।
-/// পয়সা থাকলে দুই ঘর দশমিক দেখায়: "1,234.50"।
+/// Bangladeshi format: 2860785 taka -> "28,60,785".
+/// With paisa, two decimals are shown: "1,234.50".
 String formatMoney(int paisa, {bool withSymbol = false, bool showPlus = false}) {
   final negative = paisa < 0;
   final abs = paisa.abs();
@@ -33,14 +33,14 @@ String _groupIndian(String digits) {
   return '${parts.join(',')},$last3';
 }
 
-/// CSV / এক্সপোর্টের জন্য সাধারণ দশমিক রূপ: -150.00
+/// Plain decimal form for CSV / export: -150.00
 String plainMoney(int paisa) {
   final negative = paisa < 0;
   final abs = paisa.abs();
   return '${negative ? '-' : ''}${abs ~/ 100}.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
-/// "150", "150.5", "1,500" -> পয়সা। ভুল হলে null।
+/// "150", "150.5", "1,500" -> paisa. null when invalid.
 int? parseMoney(String input) {
   final cleaned = _normalizeDigits(input).replaceAll(',', '').replaceAll(taka, '').trim();
   if (cleaned.isEmpty) return null;
@@ -49,8 +49,8 @@ int? parseMoney(String input) {
   return (v * 100).round();
 }
 
-/// ছোট ক্যালকুলেটর: "95+50" -> 14500 পয়সা। + − × ÷ ও বন্ধনী চলে।
-/// ফলাফল 0 বা তার কম হলে, বা ভুল হলে null।
+/// Small calculator: "95+50" -> 14500 paisa. + − × ÷ and brackets work.
+/// null when the result is 0 or less, or invalid.
 int? evaluateAmount(String input) {
   var s = _normalizeDigits(input)
       .replaceAll(',', '')

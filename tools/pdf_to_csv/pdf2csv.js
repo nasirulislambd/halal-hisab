@@ -28,7 +28,7 @@ let cr=0,dr=0,bad=[];
 const lines=['date,time,type,category,note,amount'];
 for(const r of rows){const a=parseFloat(r.amt); if(!/^\d\d\/\d\d\/\d{4}$/.test(r.date)||isNaN(a)){bad.push(r);continue;}
   if(a<0)dr+=-a;else cr+=a;
-  lines.push([r.date,'',a<0?'debit':'credit',q(r.type||'অন্যান্য'),q(r.note),a.toFixed(2)].join(','));}
+  lines.push([r.date,'',a<0?'debit':'credit',q(r.type||'Others'),q(r.note),a.toFixed(2)].join(','));}
 require('fs').writeFileSync(out,'\uFEFF'+lines.join('\n')+'\n');
 console.log('rows',rows.length,'ok',lines.length-1,'credit',cr,'debit',dr,'balance',cr-dr);
 console.log('bad',JSON.stringify(bad.slice(0,10)));

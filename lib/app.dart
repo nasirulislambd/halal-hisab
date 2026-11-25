@@ -6,12 +6,16 @@ import 'l10n/lang.dart';
 import 'screens/home_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
+import 'widgets/app_intro.dart';
 
 class HalalHisabApp extends StatelessWidget {
-  const HalalHisabApp({super.key, required this.state, this.home});
+  const HalalHisabApp({super.key, required this.state, this.home, this.intro = true});
   final AppState state;
 
-  /// শুধু টেস্ট/স্ক্রিনশটের জন্য অন্য স্ক্রিন দেখাতে
+  /// Play the opening animation (off in screenshot tests)
+  final bool intro;
+
+  /// Only for tests/screenshots: show another screen first
   final Widget? home;
 
   @override
@@ -21,12 +25,12 @@ class HalalHisabApp extends StatelessWidget {
       child: ListenableBuilder(
         listenable: state,
         builder: (context, _) => MaterialApp(
-          title: 'হালাল হিসাব',
+          title: tr('হালাল হিসাব', 'Halal Hisab'),
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: state.themeMode,
-          // তারিখ বাছাইয়ের ক্যালেন্ডার ইত্যাদিও বেছে নেওয়া ভাষায়
+          // Calendar pickers etc. also follow the chosen language
           locale: Lang.locale,
           supportedLocales: const [Locale('bn'), Locale('en')],
           localizationsDelegates: const [
@@ -45,7 +49,7 @@ class HalalHisabApp extends StatelessWidget {
               child: child!,
             );
           },
-          home: home ?? const HomeScreen(),
+          home: home ?? AppIntro(playOpening: intro, child: const HomeScreen()),
         ),
       ),
     );

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The logo's dark green. Also the start screen colour (lib/widgets/app_intro.dart). -->
+    <color name="ic_launcher_background">#053D2E</color>
+    <color name="splash_background">#053D2E</color>
+</resources>

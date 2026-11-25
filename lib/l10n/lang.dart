@@ -1,8 +1,8 @@
-/// অ্যাপের ভাষা: বাংলা বা ইংরেজি। বাংলায় সংখ্যাও বাংলা (০১২৩) হতে পারে,
-/// আবার চাইলে বাংলা লেখার সাথে ইংরেজি সংখ্যা (0123) রাখা যায়।
+/// App language: Bangla or English. In Bangla the digits can be Bangla too (০১২৩),
+/// or Bangla text can be kept with English digits (0123).
 ///
-/// কোডে যেকোনো লেখা দেখাতে: `tr('বাংলা লেখা', 'English text')`।
-/// সংখ্যা দেখাতে: `nd(123)` (বাংলা সংখ্যা চালু থাকলে ১২৩)।
+/// To show any text in code: `tr('Bangla text', 'English text')`.
+/// To show a number: `nd(123)` (Bangla digits when that setting is on).
 library;
 
 import 'package:flutter/widgets.dart';
@@ -12,16 +12,17 @@ enum AppLanguage { bn, en }
 class Lang {
   Lang._();
 
-  static AppLanguage language = AppLanguage.bn;
+  /// English on a new install; Bangla can be chosen in Settings.
+  static AppLanguage language = AppLanguage.en;
 
-  /// শুধু বাংলা ভাষায় কাজ করে
+  /// Only matters for the Bangla language
   static bool bnDigits = true;
 
   static bool get isBn => language == AppLanguage.bn;
   static bool get useBnDigits => isBn && bnDigits;
   static Locale get locale => Locale(isBn ? 'bn' : 'en');
 
-  /// ভাষা বদলানোর পর পুরো স্ক্রিন আবার আঁকা (const উইজেটসহ)।
+  /// Redraw every screen after a language change (const widgets too).
   static void rebuildEverything() {
     final root = WidgetsBinding.instance.rootElement;
     if (root == null) return;
@@ -38,7 +39,7 @@ String tr(String bn, String en) => Lang.isBn ? bn : en;
 
 const _bnDigits = '০১২৩৪৫৬৭৮৯';
 
-/// ইংরেজি সংখ্যা -> বাংলা সংখ্যা (সেটিং চালু থাকলে)। বাকি অক্ষর একই থাকে।
+/// English digits -> Bangla digits (when the setting is on). Other characters stay the same.
 String nd(Object value) {
   final s = value.toString();
   if (!Lang.useBnDigits) return s;

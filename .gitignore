@@ -21,15 +21,17 @@ android/app/release
 *.apk
 *.aab
 
-# সাইনিং কী কখনো রিপোতে নয়
+# Signing keys never go into the repo (except the shared key below)
 android/key.properties
 *.jks
 !android/app/halal_hisab_shared.jks
 *.keystore
 
-# ব্যক্তিগত ডাটা
+# Personal data
 *.csv
 *.pdf
+# ...except the small synthetic test files
+!test/fixtures/*.pdf
 
-# স্ক্রিনশট টেস্টের ছবি (tool/screens_test.dart)
+# Screenshot test pictures (tool/screens_test.dart)
 tool/screens/

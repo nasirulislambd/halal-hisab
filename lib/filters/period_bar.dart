@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import 'period.dart';
 
-/// এক ট্যাপে পিরিয়ড বদলানোর চিপ, নিচে কোন তারিখ থেকে কোন তারিখ দেখাচ্ছে।
+/// Chips to change the period with one tap; below them, the date range being shown.
 class PeriodBar extends StatelessWidget {
   const PeriodBar({super.key});
 

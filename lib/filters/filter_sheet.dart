@@ -15,7 +15,7 @@ Future<void> showFilterSheet(BuildContext context) {
   );
 }
 
-/// ফিল্টারের ৪টি অংশ: তারিখ, ধরন, ক্যাটাগরি, নোট। প্রতিটি আলাদা চালু/বন্ধ।
+/// The 4 parts of the filter: date, type, category, note. Each can be turned on or off.
 class FilterSheet extends StatefulWidget {
   const FilterSheet({super.key});
 
@@ -91,7 +91,7 @@ class _FilterSheetState extends State<FilterSheet> {
                 controller: scroll,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  // ১. তারিখ
+                  // 1. Date
                   _section(
                     title: tr('তারিখ', 'Date'),
                     subtitle: tr(
@@ -120,7 +120,7 @@ class _FilterSheetState extends State<FilterSheet> {
                       ],
                     ),
                   ),
-                  // ২. ধরন
+                  // 2. Type
                   _section(
                     title: tr('আয় / খরচ', 'Income / expense'),
                     value: f.useType,
@@ -135,7 +135,7 @@ class _FilterSheetState extends State<FilterSheet> {
                       ),
                     ),
                   ),
-                  // ৩. ক্যাটাগরি
+                  // 3. Category
                   _section(
                     title: tr('ক্যাটাগরি', 'Category'),
                     subtitle: f.categoryIds.isEmpty
@@ -199,7 +199,7 @@ class _FilterSheetState extends State<FilterSheet> {
                       ],
                     ),
                   ),
-                  // ৪. নোট
+                  // 4. Note
                   _section(
                     title: tr('নোট', 'Note'),
                     subtitle: tr('বড়/ছোট হাতের অক্ষর আলাদা ধরে না', 'Not case sensitive'),

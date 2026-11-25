@@ -5,15 +5,19 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../backup/drive_backup.dart';
+import '../backup/drive_client.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
-import '../utils/money.dart';
 import '../widgets/glass.dart';
 import 'backup_service.dart';
+import 'import_flow.dart';
+import 'import_screen.dart';
+import 'table_import.dart';
 
-/// ব্যাকআপ ফাইল সেভ/শেয়ার, আর ফাইল থেকে রিস্টোর/ইম্পোর্ট।
+/// Google Drive auto backup, saving/sharing backup files, and restore / bulk import.
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
 
@@ -53,7 +57,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final s = svc;
     final content = csv ? s.exportCsv() : s.exportJson();
     final name = csv ? s.csvFileName() : s.jsonFileName();
-    // CSV-এর শুরুতে BOM দিলে Excel বাংলা ঠিকমতো দেখায়
+    // A BOM at the start makes Excel show Bangla text correctly
     final bytes = Uint8List.fromList(utf8.encode(csv ? '﻿$content' : content));
     final saved = await FilePicker.saveFile(
       dialogTitle: tr('কোথায় সেভ করবেন?', 'Where to save?'),
@@ -84,167 +88,164 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _import() async {
     final f = await FilePicker.pickFile(type: FileType.any);
     if (f == null || !mounted) return;
-    String content;
+    Uint8List bytes;
     try {
-      final bytes = await f.readAsBytes();
-      content = utf8.decode(bytes, allowMalformed: true);
+      bytes = await f.readAsBytes();
     } catch (e) {
       _snack('${tr('ফাইল পড়া যায়নি', 'Could not read the file')}: $e');
       return;
     }
+    await _importBytes(f.name, bytes);
+  }
+
+  /// A Halal Hisab JSON backup goes straight to the summary; any other file
+  /// (CSV, Excel, PDF…) opens the column matching screen.
+  Future<void> _importBytes(String name, Uint8List bytes) async {
     final s = svc;
-    ImportBundle bundle;
-    try {
-      bundle = s.parse(f.name, content);
-    } catch (e) {
-      _snack(e is FormatException ? e.message : tr('ফাইলটা চেনা যায়নি', 'Unrecognised file'));
+    final head = utf8.decode(bytes.length > 64 ? bytes.sublist(0, 64) : bytes, allowMalformed: true).trimLeft();
+    if (name.toLowerCase().endsWith('.json') || head.startsWith('{') || head.startsWith('\uFEFF{')) {
+      ImportBundle bundle;
+      try {
+        bundle = s.parse(name, utf8.decode(bytes, allowMalformed: true));
+      } catch (e) {
+        _snack(e is FormatException ? e.message : tr('ফাইলটা চেনা যায়নি', 'Unrecognised file'));
+        return;
+      }
+      if (!mounted) return;
+      await confirmAndImport(context, name, bundle);
       return;
     }
-    if (bundle.rows.isEmpty) {
-      _snack(tr('ফাইলে কোনো লেনদেন পাওয়া যায়নি', 'No transactions found in the file'));
+    RawTable table;
+    setState(() => busy = true);
+    try {
+      // let the progress bar show before a big PDF is read
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      table = readTable(name, bytes);
+    } on TableReadException catch (e) {
+      _snack(e.message);
       return;
+    } catch (e) {
+      _snack('${tr('ফাইলটা পড়া যায়নি', 'Could not read the file')}: $e');
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
     if (!mounted) return;
-    final mode = await _preview(f.name, bundle, s.countDuplicates(bundle), s.countNewCategories(bundle));
-    if (mode == null || !mounted) return;
-
-    ImportResult? result;
-    await _run(() async => result = await s.apply(bundle, mode));
-    if (result == null || !mounted) return;
-    final r = result!;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.check_circle_rounded, color: AppColors.brandGreen, size: 44),
-        title: Text(tr('ইম্পোর্ট শেষ', 'Import finished')),
-        content: Text(
-          tr('${nd(r.added)}টি লেনদেন যোগ হয়েছে।', '${r.added} transactions added.') +
-              (r.skipped > 0
-                  ? tr(
-                      '\n${nd(r.skipped)}টি আগে থেকেই ছিল, বাদ দেওয়া হয়েছে।',
-                      '\n${r.skipped} already existed and were skipped.',
-                    )
-                  : '') +
-              (r.newCategories > 0
-                  ? tr(
-                      '\n${nd(r.newCategories)}টি নতুন ক্যাটাগরি তৈরি হয়েছে।',
-                      '\n${r.newCategories} new categories created.',
-                    )
-                  : ''),
-        ),
-        actions: [
-          if (r.added > 0)
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                final n = await s.undoImport(r.source);
-                if (mounted) _snack(tr('${nd(n)}টি লেনদেন ফেরত নেওয়া হয়েছে', '$n transactions removed'));
-              },
-              child: Text(tr('এই ইম্পোর্ট ফেরত নিন', 'Undo this import')),
-            ),
-          FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ঠিক আছে', 'OK'))),
-        ],
+    await Navigator.push(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => ImportMappingScreen(fileName: name, table: table),
       ),
     );
   }
 
-  Future<ImportMode?> _preview(String name, ImportBundle b, int dups, int newCats) {
-    final range = b.firstDate == null ? '' : '${fmtDate(b.firstDate!)} – ${fmtDate(b.lastDate!)}';
-    return showDialog<ImportMode>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('ইম্পোর্টের আগে দেখে নিন', 'Check before importing')),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 10),
-              _kv(tr('লেনদেন', 'Transactions'), nd(b.rows.length)),
-              _kv(tr('তারিখ', 'Dates'), range),
-              _kv(tr('মোট আয়', 'Total income'), formatMoney(b.totalCredit, withSymbol: true)),
-              _kv(tr('মোট খরচ', 'Total expense'), formatMoney(b.totalDebit, withSymbol: true)),
-              _kv(
-                tr('ব্যালেন্স', 'Balance'),
-                formatMoney(b.totalCredit - b.totalDebit, withSymbol: true, showPlus: true),
-              ),
-              _kv(tr('নতুন ক্যাটাগরি', 'New categories'), nd(newCats)),
-              if (dups > 0)
-                _kv(
-                  tr('আগে থেকেই আছে', 'Already present'),
-                  tr('${nd(dups)}টি (মেশালে বাদ যাবে)', '$dups (skipped when merging)'),
-                ),
-              if (b.errors.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  tr('${nd(b.errors.length)}টি লাইন পড়া যায়নি:', '${b.errors.length} lines could not be read:'),
-                  style: TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w700),
-                ),
-                for (final e in b.errors.take(5)) Text(e, style: const TextStyle(fontSize: 12)),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                tr(
-                  '"মিশিয়ে নিন" = এখনকার ডাটা থাকবে, নতুনগুলো যোগ হবে।\n'
-                      '"সব বদলে দিন" = এখনকার সব মুছে শুধু ফাইলের ডাটা থাকবে (ফোন বদলের পর রিস্টোরের জন্য)।',
-                  '"Merge" = keep current data and add the new rows.\n'
-                      '"Replace all" = delete current data and keep only the file (for restoring on a new phone).',
-                ),
-                style: const TextStyle(fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('বাতিল', 'Cancel'))),
-          TextButton(
-            onPressed: () async {
-              final sure = await showDialog<bool>(
-                context: ctx,
-                builder: (c2) => AlertDialog(
-                  title: Text(tr('সব বদলে দেবেন?', 'Replace everything?')),
-                  content: Text(
-                    tr(
-                      'ফোনের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। (নিরাপত্তার জন্য অ্যাপের ভেতরে একটা কপি রাখা হবে।)',
-                      'All current transactions and categories on this phone will be deleted. (A safety copy is kept inside the app.)',
-                    ),
-                  ),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(c2, false), child: Text(tr('না', 'No'))),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.ink,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(96, 44),
-                      ),
-                      onPressed: () => Navigator.pop(c2, true),
-                      child: Text(tr('হ্যাঁ, বদলে দিন', 'Yes, replace')),
-                    ),
-                  ],
-                ),
-              );
-              if (sure == true && ctx.mounted) Navigator.pop(ctx, ImportMode.replace);
-            },
-            child: Text(tr('সব বদলে দিন', 'Replace all')),
-          ),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ImportMode.merge), child: Text(tr('মিশিয়ে নিন', 'Merge'))),
-        ],
-      ),
-    );
-  }
+  // ------------------------------------------------------------ Google Drive
+  DriveBackup get drive => DriveBackup.of(AppScope.read(context));
 
-  Widget _kv(String k, String v) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
-      children: [
-        SizedBox(width: 120, child: Text(k)),
-        Expanded(
-          child: Text(v, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ),
-      ],
+  String _outcomeText(BackupOutcome o, String? msg) => switch (o) {
+    BackupOutcome.done => tr('Google Drive-এ ব্যাকআপ হয়েছে', 'Backed up to Google Drive'),
+    BackupOutcome.unchanged => tr('নতুন কিছু নেই, আগের ব্যাকআপই ঠিক আছে', 'Nothing new since the last backup'),
+    BackupOutcome.notConfigured => tr(
+      'Google সেটআপ এখনো শেষ হয়নি। সেটআপ শেষ হলে আবার চালু করুন।',
+      'Google setup is not finished yet. Turn this on again after the setup.',
     ),
-  );
+    BackupOutcome.needsSignIn => tr('Google অ্যাকাউন্ট বাছাই করা হয়নি', 'No Google account was chosen'),
+    BackupOutcome.offline => tr('ইন্টারনেট নেই। পরে আবার চেষ্টা হবে।', 'No internet. It will try again later.'),
+    BackupOutcome.failed => '${tr('ব্যাকআপ হয়নি', 'Backup failed')}${msg == null ? '' : ': $msg'}',
+    _ => '',
+  };
+
+  Future<void> _toggleDrive(bool on) => _run(() async {
+    final d = drive;
+    if (on) {
+      final (o, msg) = await d.enable();
+      if (!mounted) return;
+      if (o == BackupOutcome.notConfigured) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(tr('Google সেটআপ বাকি', 'Google setup needed')),
+            content: Text(
+              tr(
+                'Drive-এ ব্যাকআপের জন্য Google Cloud-এ একবার "Halal Hisab" প্রজেক্ট ও Android client তৈরি করতে হয় '
+                    '(প্যাকেজ: com.nasirulislam.halal_hisab)। সেটা শেষ হলে এই সুইচ আবার চালু করুন।',
+                'Drive backup needs a one-time Google Cloud setup: a "Halal Hisab" project with an Android client '
+                    '(package: com.nasirulislam.halal_hisab). Turn this switch on again when that is done.',
+              ),
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ঠিক আছে', 'OK')))],
+          ),
+        );
+      } else {
+        final t = _outcomeText(o, msg);
+        if (t.isNotEmpty) _snack(t);
+      }
+    } else {
+      await d.disable();
+      if (mounted)
+        _snack(
+          tr(
+            'Drive ব্যাকআপ বন্ধ। Drive-এর পুরনো ফাইল থেকে যাবে।',
+            'Drive backup is off. Files already in Drive stay there.',
+          ),
+        );
+    }
+  });
+
+  Future<void> _backupNow() => _run(() async {
+    final o = await drive.runIfDue(force: true, interactive: true);
+    if (mounted) _snack(_outcomeText(o, drive.settings.lastError));
+  });
+
+  Future<void> _restoreFromDrive() async {
+    (List<DriveFile>, DriveClient)? found;
+    await _run(() async => found = await drive.listBackups());
+    if (!mounted) return;
+    if (found == null) {
+      _snack(tr('Google Drive-এ ঢোকা যায়নি', 'Could not open Google Drive'));
+      return;
+    }
+    final (files, client) = found!;
+    if (files.isEmpty) {
+      client.close();
+      _snack(tr('Drive-এ এখনো কোনো ব্যাকআপ নেই', 'No backups in Drive yet'));
+      return;
+    }
+    final pick = await showModalBottomSheet<DriveFile>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                tr('কোন ব্যাকআপ ফেরত আনবেন?', 'Which backup to restore?'),
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+            ),
+            for (final f in files)
+              ListTile(
+                leading: const Icon(Icons.cloud_done_outlined, color: AppColors.brandGreen),
+                title: Text(f.created == null ? f.name : '${fmtDateLong(f.created!)}, ${fmtTime(f.created!)}'),
+                subtitle: Text('${nd((f.size / 1024).toStringAsFixed(0))} KB'),
+                onTap: () => Navigator.pop(ctx, f),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) {
+      client.close();
+      return;
+    }
+    Uint8List? bytes;
+    await _run(() async => bytes = await client.download(pick.id));
+    client.close();
+    if (bytes == null || !mounted) return;
+    await _importBytes(pick.name, bytes!);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -267,6 +268,8 @@ class _BackupScreenState extends State<BackupScreen> {
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
     );
+
+    final d = DriveBackup.of(state);
 
     return GlassPage(
       title: tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore'),
@@ -304,11 +307,11 @@ class _BackupScreenState extends State<BackupScreen> {
                         Text(
                           tr(
                             'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি।\n'
-                                'শেষ ব্যাকআপ: $lastText\n'
-                                'ফোন হারালে বা বদলালে যেন ডাটা না হারায়, মাঝে মাঝে ব্যাকআপ ফাইল Google Drive/Telegram-এ পাঠিয়ে রাখুন।',
+                                'শেষ ফাইল ব্যাকআপ: $lastText\n'
+                                'ফোন হারালে বা বদলালে যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
                             '${state.allTransactions.length} transactions, ${state.categories.length} categories.\n'
-                                'Last backup: $lastText\n'
-                                'So nothing is lost if the phone is lost or replaced, send a backup file to Google Drive/Telegram now and then.',
+                                'Last file backup: $lastText\n'
+                                'So nothing is lost if the phone is lost or replaced, keep Google Drive backup on.',
                           ),
                           style: const TextStyle(height: 1.45),
                         ),
@@ -318,7 +321,9 @@ class _BackupScreenState extends State<BackupScreen> {
                 ],
               ),
             ),
-            SectionLabel(tr('সম্পূর্ণ ব্যাকআপ (JSON)', 'Full backup (JSON)')),
+            SectionLabel(tr('Google Drive-এ অটো ব্যাকআপ', 'Automatic Google Drive backup')),
+            ListenableBuilder(listenable: d, builder: (context, _) => _driveCard(context, d)),
+            SectionLabel(tr('ফাইল হিসেবে ব্যাকআপ (JSON)', 'Backup as a file (JSON)')),
             group([
               tile(
                 Icons.share_outlined,
@@ -338,20 +343,91 @@ class _BackupScreenState extends State<BackupScreen> {
               tile(Icons.table_view_outlined, tr('CSV শেয়ার করুন', 'Share CSV'), null, () => _share(csv: true)),
               tile(Icons.save_alt_rounded, tr('CSV সেভ করুন', 'Save CSV'), null, () => _saveFile(csv: true)),
             ]),
-            SectionLabel(tr('রিস্টোর / ইম্পোর্ট', 'Restore / import')),
+            SectionLabel(tr('রিস্টোর / একসাথে অনেক হিসাব ইমপোর্ট', 'Restore / bulk import')),
             group([
               tile(
                 Icons.file_open_outlined,
-                tr('ফাইল থেকে ইম্পোর্ট', 'Import from file'),
+                tr('ফাইল থেকে ইমপোর্ট', 'Import from a file'),
                 tr(
-                  'হালাল হিসাবের JSON ব্যাকআপ, বা CSV (date, type/category, note, amount)',
-                  'Halal Hisab JSON backup, or CSV (date, type/category, note, amount)',
+                  'হালাল হিসাবের ব্যাকআপ, CSV, Excel (.xlsx) বা PDF। অন্য অ্যাপ বা ব্যাংকের ফাইলও চলে।',
+                  'Halal Hisab backup, CSV, Excel (.xlsx) or PDF. Files from other apps and banks work too.',
                 ),
                 _import,
               ),
             ]),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _driveCard(BuildContext context, DriveBackup d) {
+    final st = d.settings;
+    final scheme = Theme.of(context).colorScheme;
+    return SoftCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: const EdgeInsets.fromLTRB(16, 4, 10, 0),
+            secondary: const Icon(Icons.cloud_sync_outlined, color: AppColors.brandGreen),
+            title: Text(tr('Drive-এ ব্যাকআপ', 'Back up to Drive'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              st.enabled && st.email != null
+                  ? st.email!
+                  : tr('ইন্টারনেট শুধু এই কাজে ব্যবহার হয়', 'The only thing that uses the internet'),
+            ),
+            value: st.enabled,
+            onChanged: busy || d.busy ? null : _toggleDrive,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Opacity(
+              opacity: st.enabled ? 1 : 0.5,
+              child: PillToggle<BackupFrequency>(
+                dense: true,
+                values: BackupFrequency.values,
+                selected: st.frequency,
+                label: (f) => f.label,
+                onChanged: (f) => d.setFrequency(f),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text(d.statusLine(), style: TextStyle(height: 1.45, color: scheme.onSurfaceVariant)),
+          ),
+          if (st.enabled && st.lastError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+              child: Text(
+                st.lastError!,
+                style: TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w600),
+              ),
+            ),
+          if (d.busy) const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 0), child: LinearProgressIndicator()),
+          if (st.enabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: d.busy ? null : _backupNow,
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: Text(tr('এখনই ব্যাকআপ', 'Back up now')),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: d.busy ? null : _restoreFromDrive,
+                    icon: const Icon(Icons.restore_rounded),
+                    label: Text(tr('Drive থেকে ফেরত', 'Restore')),
+                  ),
+                ],
+              ),
+            )
+          else
+            const SizedBox(height: 10),
+        ],
       ),
     );
   }

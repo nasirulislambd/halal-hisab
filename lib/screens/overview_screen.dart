@@ -9,7 +9,7 @@ import '../utils/money.dart';
 import '../widgets/category_donut.dart';
 import '../widgets/glass.dart';
 
-/// ট্যাব ১: সারসংক্ষেপ — ব্যালেন্স কার্ড (আয়, খরচ, যোগের বাটন), ডোনাট চার্ট, ক্যাটাগরি তালিকা।
+/// Tab 1: overview: balance card (income, expense, add buttons), donut chart, category list.
 class OverviewScreen extends StatefulWidget {
   const OverviewScreen({super.key});
 
@@ -95,7 +95,7 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
   }
 }
 
-/// বড় সবুজ ব্যালেন্স কার্ড: ব্যালেন্স, আয়, খরচ, আর যোগ করার দুই বাটন।
+/// The big green balance card: balance, income, expense, and the two add buttons.
 class BalanceHero extends StatelessWidget {
   const BalanceHero({super.key, required this.credit, required this.debit, required this.count});
   final int credit;
@@ -117,7 +117,7 @@ class BalanceHero extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         child: Stack(
           children: [
-            // হালকা আলোর বৃত্ত (সাজসজ্জা)
+            // Soft light circles (decoration)
             Positioned(right: -60, top: -70, child: _glow(220, AppColors.limeGreen.withValues(alpha: 0.35))),
             Positioned(left: -40, bottom: -90, child: _glow(200, AppColors.brandGold.withValues(alpha: 0.22))),
             Padding(

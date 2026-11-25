@@ -14,8 +14,8 @@ enum TypeFilter {
   String get label => tr(_bn, _en);
 }
 
-/// ফিল্টার ডায়ালগের ৪টি অংশ, প্রতিটির আলাদা অন/অফ (পুরনো অ্যাপের চেকবক্সের মতো)।
-/// এই ফিল্টার চার্ট, টোটাল ও লিস্ট তিন জায়গাতেই কাজ করে।
+/// The 4 parts of the filter dialog, each with its own on/off (like the old app's checkboxes).
+/// The filter applies to the chart, the totals and the list.
 class FilterCriteria {
   const FilterCriteria({
     this.useDate = false,
@@ -30,8 +30,8 @@ class FilterCriteria {
   });
 
   final bool useDate;
-  final DateTime? from; // অন্তর্ভুক্ত
-  final DateTime? to; // অন্তর্ভুক্ত
+  final DateTime? from; // included
+  final DateTime? to; // included
   final bool useType;
   final TypeFilter type;
   final bool useCategories;
@@ -46,13 +46,13 @@ class FilterCriteria {
   bool get categoriesActive => useCategories && categoryIds.isNotEmpty;
   bool get noteActive => useNote && note.trim().isNotEmpty;
 
-  /// কোনো অংশই চালু না থাকলে ফিল্টার "খালি"।
+  /// The filter is "empty" when no part is on.
   bool get isEmpty => !dateActive && !typeActive && !categoriesActive && !noteActive;
 
   DateWindow get dateWindow =>
       DateWindow(from == null ? null : dayStart(from!), to == null ? null : DateTime(to!.year, to!.month, to!.day + 1));
 
-  /// তারিখ বাদে বাকি শর্তগুলো (তারিখ আলাদাভাবে পিরিয়ডের সাথে মেলানো হয়)।
+  /// Everything except the date (the date is matched together with the period).
   bool matchesNonDate(Txn t) {
     if (typeActive) {
       if (type == TypeFilter.credit && t.type != TxType.credit) return false;
@@ -63,7 +63,7 @@ class FilterCriteria {
     return true;
   }
 
-  /// ব্যানারে দেখানোর লেখা: "নোট: medicine · শুধু খরচ"
+  /// Text for the banner: "Note: medicine · Expense only"
   String describe(Map<int, TxCategory> cats) {
     final parts = <String>[];
     if (dateActive) parts.add('${tr('তারিখ', 'Date')}: ${dateWindow.describe()}');

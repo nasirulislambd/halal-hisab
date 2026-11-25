@@ -11,13 +11,13 @@ import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 
-/// ফাইলে এক্সপোর্ট / ফাইল থেকে ইম্পোর্ট।
+/// Export to a file / import from a file.
 ///
-/// দুই রকম ফাইল:
-/// * JSON — সম্পূর্ণ ব্যাকআপ (ক্যাটাগরির রঙ, সময়, সব)। ফোন বদলালে এটাই ব্যবহার করুন।
-/// * CSV — Excel/Google Sheets-এ খোলা যায়। কলাম: date,time,type,category,note,amount
-///   (খরচ মাইনাস, আয় প্লাস — পুরনো Bookkeeper PDF-এর মতো)। পুরনো অ্যাপের
-///   ডাটা এই ফরম্যাটে CSV বানিয়ে ইম্পোর্ট করা যাবে।
+/// Two kinds of file:
+/// * JSON: the full backup (category colours, times, everything). Use this when changing phones.
+/// * CSV: opens in Excel/Google Sheets. Columns: date,time,type,category,note,amount
+///   (expense negative, income positive, like the old Bookkeeper PDF). Data from the
+///   old app can be turned into a CSV in this format and imported.
 
 class ImportRow {
   ImportRow({
@@ -29,7 +29,7 @@ class ImportRow {
     this.createdAt,
   });
   final TxType type;
-  final int amount; // পয়সা, ধনাত্মক
+  final int amount; // paisa, always positive
   final DateTime dateTime;
   final String category;
   final String note;
@@ -40,10 +40,10 @@ class ImportBundle {
   ImportBundle({required this.rows, this.categoryColors = const {}, this.errors = const []});
   final List<ImportRow> rows;
 
-  /// JSON ব্যাকআপে ক্যাটাগরির রঙ থাকে (নাম lowercase -> রঙ)
+  /// A JSON backup carries category colours (lowercase name -> colour)
   final Map<String, int> categoryColors;
 
-  /// যে লাইনগুলো পড়া যায়নি
+  /// Lines that could not be read
   final List<String> errors;
 
   int get totalCredit => rows.where((r) => r.type == TxType.credit).fold(0, (s, r) => s + r.amount);
@@ -69,7 +69,7 @@ class BackupService {
 
   static String _stamp(DateTime d) => '${d.year}${two(d.month)}${two(d.day)}_${two(d.hour)}${two(d.minute)}';
 
-  // ------------------------------------------------------------ এক্সপোর্ট
+  // ------------------------------------------------------------ export
   String exportJson() {
     final data = {
       'app': 'halal_hisab',
@@ -114,7 +114,7 @@ class BackupService {
   String jsonFileName() => 'halal_hisab_backup_${_stamp(DateTime.now())}.json';
   String csvFileName() => 'halal_hisab_${_stamp(DateTime.now())}.csv';
 
-  /// শেয়ার করার জন্য অস্থায়ী ফাইল লেখে।
+  /// Writes a temporary file for sharing.
   Future<File> writeTemp(String name, String content) async {
     final dir = await getTemporaryDirectory();
     final f = File(p.join(dir.path, name));
@@ -129,7 +129,7 @@ class BackupService {
     return v == null ? null : DateTime.tryParse(v);
   }
 
-  // ------------------------------------------------------------ পড়া
+  // ------------------------------------------------------------ reading
   ImportBundle parse(String fileName, String content) {
     final c = content.startsWith('﻿') ? content.substring(1) : content;
     final trimmed = c.trimLeft();
@@ -182,7 +182,7 @@ class BackupService {
         tr('CSV-তে অন্তত date ও amount কলাম লাগবে', 'The CSV needs at least date and amount columns'),
       );
     }
-    // category কলাম না থাকলে "type" কলামকেই ক্যাটাগরি ধরা হয় (পুরনো অ্যাপের মতো)
+    // Without a category column, the "type" column is the category (like the old app)
     final catCol = iCat >= 0 ? iCat : iType;
     final typeCol = iCat >= 0 ? iType : -1;
 
@@ -236,7 +236,7 @@ class BackupService {
       if (y < 100) y += 2000;
       day = DateTime(y, int.parse(m.group(2)!), int.parse(m.group(1)!));
     }
-    // সময় না থাকলে দুপুর ১২টা
+    // No time given: midday
     var h = 12, min = 0;
     final tm = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$').firstMatch(t);
     if (tm != null) {
@@ -249,11 +249,11 @@ class BackupService {
     return DateTime(day.year, day.month, day.day, h, min);
   }
 
-  // ------------------------------------------------------------ ইম্পোর্ট প্রয়োগ
+  // ------------------------------------------------------------ applying an import
   static String _key(TxType type, int amount, DateTime dt, String cat, String note) =>
       '${dt.millisecondsSinceEpoch ~/ 60000}|${type.index}|$amount|${cat.trim().toLowerCase()}|${note.trim().toLowerCase()}';
 
-  /// মার্জ মোডে কয়টা ডুপ্লিকেট বাদ যাবে (প্রিভিউর জন্য)।
+  /// How many rows a merge will skip as duplicates (for the preview).
   int countDuplicates(ImportBundle b) {
     final existing = _existingKeys();
     var dup = 0;
@@ -284,7 +284,7 @@ class BackupService {
     final db = state.db;
 
     if (mode == ImportMode.replace) {
-      // সব মুছার আগে নিরাপত্তার জন্য ফোনের ভেতরে একটা ব্যাকআপ রেখে দেই
+      // Before deleting everything, keep a safety backup inside the phone
       final dir = await getApplicationDocumentsDirectory();
       await File(p.join(dir.path, 'auto_backup_before_restore.json')).writeAsString(exportJson());
       await db.deleteAll();
@@ -305,10 +305,10 @@ class BackupService {
       return catIds[k] = c.id!;
     }
 
-    // JSON ব্যাকআপে লেনদেন ছাড়া ক্যাটাগরিও ফেরত আনা
+    // Restore categories from a JSON backup even when no transaction uses them
     for (final k in b.categoryColors.keys) {
       if (state.findCategoryByName(k) == null && mode == ImportMode.replace) {
-        // আসল বড়/ছোট হাতের নাম rows থেকে খুঁজি, না পেলে যেমন আছে
+        // Find the original upper/lower case name in the rows, otherwise keep it as is
         final original = b.rows.map((r) => r.category).firstWhere((n) => n.toLowerCase() == k, orElse: () => k);
         await catId(original);
       }
@@ -342,14 +342,14 @@ class BackupService {
     return ImportResult(added: toInsert.length, skipped: skipped, newCategories: newCats, source: source);
   }
 
-  /// "এই ইম্পোর্ট ফেরত নিন"
+  /// "Undo this import"
   Future<int> undoImport(String source) async {
     final n = await state.db.deleteBySource(source);
     await state.reload();
     return n;
   }
 
-  // ------------------------------------------------------------ CSV সাহায্যকারী
+  // ------------------------------------------------------------ CSV helpers
   static String _csvCell(String v) {
     if (v.contains(',') || v.contains('"') || v.contains('\n')) {
       return '"${v.replaceAll('"', '""')}"';

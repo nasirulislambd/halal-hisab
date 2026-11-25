@@ -2,18 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// খুব ছোট PDF লেখক: প্রতিটা পাতা একটা ছবি (A4)।
-/// বাংলা যুক্তাক্ষর ঠিকঠাক দেখাতে পাতাগুলো অ্যাপের নিজের ফন্ট দিয়ে
-/// আঁকা হয়, তারপর ছবি হিসেবে PDF-এ বসে। বাইরের কোনো লাইব্রেরি লাগে না।
+/// A very small PDF writer: every page is one picture (A4).
+/// So that Bangla conjuncts look right, pages are drawn with the app's own fonts
+/// and then placed in the PDF as pictures. No outside library is needed.
 class PdfPageImage {
   PdfPageImage({required this.width, required this.height, required this.rgbDeflated});
   final int width;
   final int height;
 
-  /// RGB (৩ বাইট/পিক্সেল), zlib দিয়ে চাপানো
+  /// RGB (3 bytes per pixel), zlib compressed
   final List<int> rgbDeflated;
 
-  /// RGBA বাইট থেকে (অ্যালফা বাদ দিয়ে) চাপানো পাতা।
+  /// A compressed page from RGBA bytes (alpha dropped).
   factory PdfPageImage.fromRgba(Uint8List rgba, int width, int height) {
     final rgb = Uint8List(width * height * 3);
     for (var i = 0, j = 0; i < rgba.length; i += 4, j += 3) {

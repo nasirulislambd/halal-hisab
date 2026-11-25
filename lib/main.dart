@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'backup/drive_backup.dart';
 import 'data/database.dart';
 import 'state/app_state.dart';
+
+// Kept here so the listener lives as long as the app.
+AppLifecycleListener? backupLifecycleListener;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,4 +15,11 @@ Future<void> main() async {
   await state.loadSettings();
   await state.load();
   runApp(HalalHisabApp(state: state));
+
+  // Automatic Google Drive backup (only if the user turned it on): checked a few
+  // seconds after start, and whenever the app goes to the background or comes back.
+  final backup = DriveBackup.of(state);
+  await backup.load();
+  backupLifecycleListener = AppLifecycleListener(onHide: () => backup.runIfDue(), onResume: () => backup.runIfDue());
+  Future.delayed(const Duration(seconds: 4), () => backup.runIfDue());
 }

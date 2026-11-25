@@ -20,8 +20,8 @@ import 'report_renderer.dart';
 
 enum _Range { current, all, custom }
 
-/// PDF রিপোর্ট: সময় (এখনকার দেখা / সব / নির্দিষ্ট তারিখ), আয়/খরচ, ক্যাটাগরি,
-/// আর তারিখ বা ক্যাটাগরি অনুযায়ী সাজানো।
+/// PDF report: period (current view / all / chosen dates), income/expense, categories,
+/// arranged by date or by category.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
 
@@ -34,7 +34,7 @@ class _ReportScreenState extends State<ReportScreen> {
   DateTime? from;
   DateTime? to;
   TypeFilter type = TypeFilter.both;
-  Set<int> cats = {}; // খালি = সব
+  Set<int> cats = {}; // empty = all
   bool byCategory = false;
 
   bool busy = false;

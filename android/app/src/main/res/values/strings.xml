@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App name under the launcher icon. English by default; Bangla on phones set to Bangla. -->
+    <string name="app_name">Halal Hisab</string>
+</resources>

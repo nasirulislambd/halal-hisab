@@ -5,7 +5,7 @@ import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../widgets/category_avatar.dart';
 
-/// নতুন ক্যাটাগরির নাম জিজ্ঞেস করে, তৈরি করে ফেরত দেয়।
+/// Asks for a new category name, creates it and returns it.
 Future<TxCategory?> showNewCategoryDialog(BuildContext context, {String initial = ''}) async {
   final name = await showNameDialog(
     context,
@@ -17,7 +17,7 @@ Future<TxCategory?> showNewCategoryDialog(BuildContext context, {String initial 
   return AppScope.read(context).addCategory(name);
 }
 
-/// নাম লেখার ছোট ডায়ালগ (নতুন / নাম বদল)।
+/// Small dialog to type a name (new / rename).
 Future<String?> showNameDialog(BuildContext context, {required String title, String initial = '', String? action}) {
   final ctrl = TextEditingController(text: initial);
   return showDialog<String>(
@@ -47,7 +47,7 @@ Future<String?> showNameDialog(BuildContext context, {required String title, Str
   );
 }
 
-/// খোঁজার ঘর সহ ক্যাটাগরি বাছাই (একটা)। নতুন ক্যাটাগরিও এখান থেকে যোগ করা যায়।
+/// Category picker with a search box (one category). New categories can be added here too.
 Future<TxCategory?> showCategoryPicker(
   BuildContext context, {
   TxType? type,

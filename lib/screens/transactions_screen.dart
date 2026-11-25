@@ -10,10 +10,10 @@ import '../utils/money.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
 
-/// ট্যাব ২: দিন অনুযায়ী লেনদেনের তালিকা।
-/// ট্যাপ = এডিট (সেখানে মুছার বাটনও আছে), লম্বা চাপ = এডিট/মুছার মেনু।
-/// ভুল করে মুছে না যায়, তাই সোয়াইপ করে মুছার ব্যবস্থা রাখা হয়নি,
-/// আর মুছার আগে সবসময় নিশ্চিত হতে জিজ্ঞেস করে।
+/// Tab 2: transactions grouped by day.
+/// Tap = edit (with a delete button there too), long press = edit/delete menu.
+/// There is no swipe-to-delete, so nothing is deleted by accident,
+/// and deleting always asks for confirmation first.
 class TransactionsScreen extends StatefulWidget {
   const TransactionsScreen({super.key});
 

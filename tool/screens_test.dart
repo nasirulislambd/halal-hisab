@@ -1,21 +1,26 @@
-// স্ক্রিনশট তৈরির টেস্ট (নমুনা ডাটা দিয়ে, কোনো ব্যক্তিগত ডাটা নয়)।
-// চালাতে: flutter test tool/screens_test.dart --update-goldens
-// ছবি তৈরি হয় tool/screens/ ফোল্ডারে। CI-তে এটা চলে না।
+// Screenshot generator (demo data only, never personal data).
+// Run: flutter test tool/screens_test.dart --update-goldens
+// Pictures are written to tool/screens/. This does not run in CI.
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/app.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/entry/entry_sheet.dart';
+import 'package:halal_hisab/import_export/backup_screen.dart';
+import 'package:halal_hisab/import_export/import_screen.dart';
+import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
 import 'package:halal_hisab/report/report_renderer.dart';
 import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/settings/settings_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
+import 'package:halal_hisab/widgets/app_intro.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -36,6 +41,9 @@ Future<void> _loadFonts() async {
   await fam('MaterialIcons', [icons]);
   await fam('Inter', [
     for (final w in [400, 500, 600, 700, 800]) 'assets/fonts/Inter-Latin-$w.ttf',
+  ]);
+  await fam('Montserrat', [
+    for (final w in [700, 800]) 'assets/fonts/Montserrat-Latin-$w.ttf',
   ]);
   await fam('HindSiliguri', [
     for (final w in [400, 500, 600, 700]) 'assets/fonts/HindSiliguri-Bengali-$w.ttf',
@@ -80,8 +88,19 @@ Future<AppState> _demoState() async {
   return state;
 }
 
-Future<void> _shot(WidgetTester tester, String name) async {
-  await tester.pumpAndSettle(const Duration(milliseconds: 400));
+/// Images are decoded outside the fake test clock, so load them for real first.
+Future<void> _precache(WidgetTester tester) async {
+  final ctx = tester.element(find.byType(Navigator).first);
+  await tester.runAsync(() async {
+    for (final a in ['assets/brand/logo.png', AppIntro.logoAsset]) {
+      await precacheImage(AssetImage(a), ctx);
+    }
+  });
+  await tester.pump();
+}
+
+Future<void> _shot(WidgetTester tester, String name, {bool settle = true}) async {
+  if (settle) await tester.pumpAndSettle(const Duration(milliseconds: 400));
   await expectLater(find.byType(MaterialApp), matchesGoldenFile('screens/$name.png'));
 }
 
@@ -100,9 +119,36 @@ void main() {
       state = await _demoState();
       await state.setThemeMode(mode);
     });
-    await tester.pumpWidget(HalalHisabApp(state: state, home: home));
+    await tester.pumpWidget(HalalHisabApp(state: state, home: home, intro: false));
     await tester.pumpAndSettle();
+    await _precache(tester);
   }
+
+  testWidgets('opening and closing animation', (tester) async {
+    Lang.language = AppLanguage.en;
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    await tester.runAsync(() async => state = await _demoState());
+    await tester.pumpWidget(HalalHisabApp(state: state));
+    await _precache(tester);
+    await tester.pump();
+    await _shot(tester, '0a_opening_start', settle: false);
+    await tester.pump(const Duration(milliseconds: 950));
+    await _shot(tester, '0b_opening', settle: false);
+    await tester.pumpAndSettle();
+    await _precache(tester);
+    await tester.state<NavigatorState>(find.byType(Navigator).first).maybePop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await _shot(tester, '0c_closing', settle: false);
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 3),
+    );
+  });
 
   testWidgets('overview bn light', (tester) async {
     Lang.language = AppLanguage.bn;
@@ -142,6 +188,33 @@ void main() {
     Lang.bnDigits = true;
     await boot(tester, home: const SettingsScreen());
     await _shot(tester, '6_settings');
+  });
+
+  testWidgets('chart popup', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester);
+    final chart = find.byType(PieChart);
+    final c = tester.getCenter(chart);
+    await tester.tapAt(c + const Offset(30, -92));
+    await _shot(tester, '8_chart_popup');
+  });
+
+  testWidgets('backup', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const BackupScreen());
+    await _shot(tester, '9_backup');
+  });
+
+  testWidgets('import mapping', (tester) async {
+    Lang.language = AppLanguage.en;
+    final table = readTable('bookkeeper_export.pdf', File('test/fixtures/sample_bookkeeper.pdf').readAsBytesSync());
+    await boot(
+      tester,
+      home: ImportMappingScreen(fileName: 'bookkeeper_export.pdf', table: table),
+    );
+    await _shot(tester, '10_import_top');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -1400));
+    await _shot(tester, '11_import_preview');
   });
 
   testWidgets('report', (tester) async {

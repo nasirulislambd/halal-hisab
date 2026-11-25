@@ -6,8 +6,8 @@ import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 import 'filter_sheet.dart';
 
-/// ফিল্টার সেট করা থাকলে সবসময় চোখে পড়ে এমন ব্যানার, সাথে অন/অফ সুইচ।
-/// ফলে ভুলে ফিল্টার চালু রেখে ভুল হিসাব দেখার সুযোগ নেই।
+/// A banner that is always visible while a filter is set, with an on/off switch,
+/// so a forgotten filter never shows misleading totals.
 class FilterBanner extends StatelessWidget {
   const FilterBanner({super.key});
 

@@ -5,9 +5,9 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-const appVersion = '0.2.0';
+const appVersion = '0.3.0';
 
-/// সেটিংস: ভাষা, সংখ্যা, থিম, আর গোপনীয়তার তথ্য।
+/// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -75,10 +75,10 @@ class SettingsScreen extends StatelessWidget {
                 _point(
                   context,
                   Icons.wifi_off_rounded,
-                  tr('অ্যাপটি ইন্টারনেট ব্যবহার করে না', 'The app does not use the internet'),
+                  tr('ইন্টারনেট শুধু Drive ব্যাকআপে', 'Internet only for Drive backup'),
                   tr(
-                    'ইন্টারনেটের অনুমতিই নেই, তাই কোনো তথ্য বাইরে যায় না।',
-                    'It has no internet permission, so nothing leaves the phone.',
+                    'Google Drive ব্যাকআপ চালু করলে তবেই অ্যাপ ইন্টারনেটে যায়, শুধু আপনার নিজের Drive-এ। বিজ্ঞাপন বা ট্র্যাকিং নেই।',
+                    'The app goes online only when Google Drive backup is on, and only to your own Drive. No ads or tracking.',
                   ),
                 ),
                 _point(
@@ -86,17 +86,17 @@ class SettingsScreen extends StatelessWidget {
                   Icons.phone_android_rounded,
                   tr('সব হিসাব শুধু এই ফোনে', 'All data stays on this phone'),
                   tr(
-                    'কোনো অ্যাকাউন্ট বা সার্ভার নেই। Google-এর অটো-ব্যাকআপেও যায় না।',
-                    'No account or server. Not included in Google auto-backup either.',
+                    'আমাদের কোনো সার্ভার নেই। Drive-এর অনুমতি শুধু এই অ্যাপের বানানো ফাইলের জন্য।',
+                    'There is no server of ours. Drive access covers only the files this app creates.',
                   ),
                 ),
                 _point(
                   context,
                   Icons.lock_outline_rounded,
-                  tr('ব্যাকআপ শুধু আপনি চাইলে', 'Backups only when you choose'),
+                  tr('আপনি যা চান তাই', 'You stay in control'),
                   tr(
-                    'ব্যাকআপ বা PDF ফাইল শুধু আপনি নিজে শেয়ার/সেভ করলে ফোনের বাইরে যায়।',
-                    'A backup or PDF leaves the phone only when you share or save it.',
+                    'Drive ব্যাকআপ যেকোনো সময় বন্ধ করা যায়। ফাইল বা PDF শুধু আপনি নিজে শেয়ার/সেভ করলে বাইরে যায়।',
+                    'Drive backup can be turned off any time. Files and PDFs leave the phone only when you share or save them.',
                   ),
                 ),
               ],

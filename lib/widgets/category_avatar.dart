@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 
-/// ক্যাটাগরির নামের প্রথম অক্ষর, ক্যাটাগরির রঙের নরম গোলাকার-চৌকো পটভূমিতে।
+/// First letter of the category name on a soft rounded square in the category colour.
 class CategoryAvatar extends StatelessWidget {
   const CategoryAvatar({super.key, required this.category, this.size = 40});
   final TxCategory? category;
@@ -14,7 +14,7 @@ class CategoryAvatar extends StatelessWidget {
     final color = Color(category?.color ?? 0xFF6B7470);
     final name = category?.name.trim() ?? '?';
     final letter = name.isEmpty ? '?' : name.characters.first.toUpperCase();
-    // খুব হালকা রঙে (হলুদ) লেখা পড়া কঠিন, তাই লেখার রঙ একটু গাঢ়
+    // Text on a very light colour (yellow) is hard to read, so use a darker text colour
     final fg = dark
         ? Color.lerp(color, Colors.white, 0.35)!
         : (color.computeLuminance() > 0.4 ? Color.lerp(color, Colors.black, 0.45)! : color);

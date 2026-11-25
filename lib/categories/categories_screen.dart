@@ -8,7 +8,7 @@ import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
 import 'category_dialogs.dart';
 
-/// ক্যাটাগরি ম্যানেজ: যোগ, নাম বদল, রঙ বদল, অন্যটার সাথে মার্জ, মুছে ফেলা।
+/// Manage categories: add, rename, recolour, merge into another, delete.
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
 

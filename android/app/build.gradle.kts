@@ -28,9 +28,10 @@ android {
         versionName = flutter.versionName
     }
 
-    // সব বিল্ড (GitHub ও পিসি) একই কী দিয়ে সাইন হয়, যাতে নতুন ভার্সন
-    // পুরনোটার উপর ইনস্টল হয় আর ফোনের ডাটা থেকে যায়।
-    // কী-টা শুধু এই প্রাইভেট রিপোতে আছে। রিপো কখনো পাবলিক করবেন না।
+    // Every build (GitHub and PC) is signed with the same key, so a new version
+    // installs over the old one and the data on the phone stays.
+    // The key lives only in this private repository. Never make the repository public.
+    // Google Drive backup is also tied to this key (its SHA-1 is registered in Google Cloud).
     signingConfigs {
         create("shared") {
             storeFile = file("halal_hisab_shared.jks")
@@ -58,4 +59,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Google sign-in for Drive backup (Google Identity Services authorization)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }

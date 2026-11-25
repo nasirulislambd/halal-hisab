@@ -7,7 +7,7 @@ import '../filters/period.dart';
 import '../l10n/lang.dart';
 import '../theme/app_colors.dart';
 
-/// চার্টের একটা টুকরো / ক্যাটাগরি তালিকার একটা সারি।
+/// One chart slice / one row of the category list.
 class CategorySlice {
   CategorySlice({
     required this.categoryId,
@@ -16,7 +16,7 @@ class CategorySlice {
     required this.amount,
     required this.count,
   });
-  final int? categoryId; // null = "অন্যান্য"
+  final int? categoryId; // null = "Others"
   final String name;
   final TxType type;
   final int amount;
@@ -36,8 +36,8 @@ enum ChartMode {
   String get label => tr(_bn, _en);
 }
 
-/// পুরো অ্যাপের ডাটা ও হিসাব এক জায়গায়। সব লেনদেন মেমোরিতে রেখে
-/// ফিল্টার করা হয় (কয়েক হাজার এন্ট্রিতেও তাৎক্ষণিক)।
+/// All the app's data and sums in one place. All transactions are kept in memory and
+/// filtered there (instant even with thousands of entries).
 class AppState extends ChangeNotifier {
   AppState(this.db);
   final AppDatabase db;
@@ -50,23 +50,24 @@ class AppState extends ChangeNotifier {
   FilterCriteria _filter = FilterCriteria.empty;
   bool _filterOn = false;
 
-  // ক্যাশ করা হিসাব
+  // Cached results
   List<Txn>? _visible;
   Map<int, int>? _usage;
   List<String>? _notes;
 
   bool loaded = false;
 
-  // ---------------- সেটিংস ----------------
+  // ---------------- settings ----------------
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
   AppLanguage get language => Lang.language;
   bool get bnDigits => Lang.bnDigits;
 
-  /// অ্যাপ চালুর সময় একবার।
+  /// Once, when the app starts.
   Future<void> loadSettings() async {
     final l = await db.getMeta('lang');
-    Lang.language = l == 'en' ? AppLanguage.en : AppLanguage.bn;
+    // English by default. If Bangla was chosen before, it stays Bangla.
+    Lang.language = l == 'bn' ? AppLanguage.bn : AppLanguage.en;
     Lang.bnDigits = (await db.getMeta('bn_digits')) != '0';
     _themeMode = switch (await db.getMeta('theme')) {
       'light' => ThemeMode.light,
@@ -129,7 +130,7 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  // ---------------- পড়া ----------------
+  // ---------------- reading ----------------
   List<TxCategory> get categories => _categories;
   Map<int, TxCategory> get categoryById => _catById;
   List<Txn> get allTransactions => _all;
@@ -137,10 +138,10 @@ class AppState extends ChangeNotifier {
   FilterCriteria get filter => _filter;
   bool get filterOn => _filterOn;
 
-  /// ফিল্টার চালু এবং কিছু শর্ত আছে
+  /// Filter is on and has some condition
   bool get filterActive => _filterOn && !_filter.isEmpty;
 
-  /// ফিল্টারের তারিখ চালু থাকলে সেটাই পিরিয়ডের জায়গা নেয়।
+  /// When the filter's date part is on, it replaces the period.
   bool get filterOverridesPeriod => filterActive && _filter.dateActive;
 
   DateWindow get window => filterOverridesPeriod ? _filter.dateWindow : _period.window();
@@ -161,8 +162,8 @@ class AppState extends ChangeNotifier {
   int get totalDebit => visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
   int get balance => totalCredit - totalDebit;
 
-  /// ক্যাটাগরি অনুযায়ী ভাগ। % হিসাব হয় দেখানো সব টাকার যোগফলের উপর
-  /// (পুরনো অ্যাপের মতো)। [minPercent]-এর ছোট টুকরোগুলো চার্টে "অন্যান্য"।
+  /// Split by category. Percentages are of the total of everything shown
+  /// (like the old app). Slices under [minPercent] become "Others" in the chart.
   List<CategorySlice> breakdown(ChartMode mode) {
     final map = <String, CategorySlice>{};
     final counts = <String, int>{};
@@ -207,7 +208,7 @@ class AppState extends ChangeNotifier {
     return list;
   }
 
-  /// কোন ক্যাটাগরি কতবার ব্যবহার হয়েছে (বেশি ব্যবহৃতগুলো আগে দেখাতে)।
+  /// How often each category is used (to show the most used first).
   Map<int, int> get usage {
     return _usage ??= () {
       final m = <int, int>{};
@@ -236,7 +237,7 @@ class AppState extends ChangeNotifier {
     return list;
   }
 
-  /// আগে লেখা নোট, বেশি ব্যবহৃতগুলো আগে।
+  /// Earlier notes, most used first.
   List<String> get noteSuggestions {
     return _notes ??= () {
       final m = <String, int>{};
@@ -250,7 +251,7 @@ class AppState extends ChangeNotifier {
     }();
   }
 
-  // ---------------- পিরিয়ড ও ফিল্টার ----------------
+  // ---------------- period and filter ----------------
   void setPeriod(PeriodSelection p) {
     _period = p;
     _changed();
@@ -269,14 +270,14 @@ class AppState extends ChangeNotifier {
 
   void clearFilter() => setFilter(FilterCriteria.empty, turnOn: false);
 
-  /// চার্ট/তালিকা থেকে একটা ক্যাটাগরিতে ট্যাপ করলে।
+  /// When a category is tapped in the chart or the list.
   void focusCategory(int categoryId) {
     _filter = _filter.copyWith(useCategories: true, categoryIds: {categoryId});
     _filterOn = true;
     _changed();
   }
 
-  // ---------------- লেনদেন লেখা ----------------
+  // ---------------- writing transactions ----------------
   Future<Txn> addTxn(Txn t) async {
     final id = await db.insertTxn(t);
     final saved = t.copyWith(id: id);
@@ -303,7 +304,7 @@ class AppState extends ChangeNotifier {
     return t;
   }
 
-  /// "আনডু": মুছে ফেলা লেনদেন একই id-তে ফেরত।
+  /// "Undo": puts a deleted transaction back with the same id.
   Future<void> restoreTxn(Txn t) async {
     await db.insertTxn(t);
     _all.add(t);
@@ -311,7 +312,7 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  // ---------------- ক্যাটাগরি ----------------
+  // ---------------- categories ----------------
   TxCategory? findCategoryByName(String name) {
     final n = name.trim().toLowerCase();
     for (final c in _categories) {
@@ -320,7 +321,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// একই নামে থাকলে সেটাই ফেরত দেয় (ডুপ্লিকেট হয় না)।
+  /// Returns the existing one if the name is already there (no duplicates).
   Future<TxCategory> addCategory(String name, {int? color}) async {
     final existing = findCategoryByName(name);
     if (existing != null) {
@@ -362,7 +363,7 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  /// ব্যবহার না হওয়া ক্যাটাগরি মুছে ফেলা যায়।
+  /// A category that is not used can be deleted.
   Future<bool> deleteCategory(int id) async {
     if ((usage[id] ?? 0) > 0) return false;
     await db.deleteCategory(id);
@@ -377,17 +378,17 @@ class AppState extends ChangeNotifier {
     _catById = {for (final c in _categories) c.id!: c};
   }
 
-  /// ইম্পোর্ট/রিস্টোরের পর সব আবার পড়া।
+  /// Re-read everything after an import/restore.
   Future<void> reload() => load();
 }
 
-/// উইজেট ট্রির যেকোনো জায়গা থেকে AppState পাওয়ার জন্য।
+/// Gives access to AppState from anywhere in the widget tree.
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
-  /// পরিবর্তন হলে উইজেট আবার আঁকা হবে।
+  /// The widget rebuilds when something changes.
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 
-  /// শুধু একবার পড়ার জন্য (বাটনের কাজে)।
+  /// For reading once (in button handlers).
   static AppState read(BuildContext context) => context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }

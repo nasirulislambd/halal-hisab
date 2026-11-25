@@ -1,7 +1,7 @@
 name: Build APK
 
-# main-এ প্রতিবার push করলে নতুন APK তৈরি হয় এবং Releases পাতায় যোগ হয়।
-# Actions পাতা থেকে "Run workflow" চেপেও হাতে চালানো যায়।
+# Every push to main builds a new APK and adds it to the Releases page.
+# It can also be started by hand with "Run workflow" on the Actions page.
 on:
   push:
     branches: [main]
@@ -31,8 +31,8 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
-      # build-number প্রতিবার বাড়ে, তাই নতুন APK পুরনোটার উপর আপডেট হিসেবে বসে।
-      # split-per-abi: প্রতিটা ফোন-ধরনের জন্য আলাদা ছোট APK (সব একসাথে ~৫৫ MB-এর বদলে ~১৫ MB)।
+      # The build number goes up every run, so a new APK installs as an update over the old one.
+      # split-per-abi: a separate, smaller APK per phone CPU type (~18 MB instead of ~55 MB for all).
       - name: Build release APKs
         run: >
           flutter build apk --release --split-per-abi
@@ -48,15 +48,18 @@ jobs:
           cp $OUT/app-armeabi-v7a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}-old-phones.apk"
           ls -la halal-hisab-*.apk
 
-      # নিরাপত্তা যাচাই: APK কোন কোন অনুমতি চায় তা লগে দেখায়; INTERNET থাকলে বিল্ড ব্যর্থ হয়
+      # Security check: print every permission the APK asks for, and fail the build if
+      # anything outside this short list shows up. INTERNET is only for Google Drive backup.
       - name: Check APK permissions
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          ALLOWED='android.permission.INTERNET|android.permission.ACCESS_NETWORK_STATE|com.nasirulislam.halal_hisab.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
           for f in halal-hisab-*.apk; do
             echo "== $f"
             $AAPT dump permissions "$f" | tee perms.txt
-            if grep -q 'android.permission.INTERNET' perms.txt; then
-              echo "::error::$f asks for INTERNET permission"; exit 1
+            EXTRA=$(grep -oP "uses-permission: name='\K[^']+" perms.txt | grep -vE "^($ALLOWED)$" || true)
+            if [ -n "$EXTRA" ]; then
+              echo "::error::$f asks for unexpected permissions: $EXTRA"; exit 1
             fi
           done
 
@@ -70,10 +73,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: হালাল হিসাব ${{ env.VERSION }} (বিল্ড ${{ github.run_number }})
+          name: Halal Hisab ${{ env.VERSION }} (build ${{ github.run_number }})
           body: |
-            ফোনে ইনস্টল করতে নিচের Assets থেকে প্রথম .apk ফাইলটা (old-phones লেখা নয়) ডাউনলোড করে খুলুন।
-            ২০১৭ সালের আগের খুব পুরনো ফোন হলে old-phones লেখা ফাইলটা নিন।
-            আগের ভার্সনের উপর ইনস্টল করলে ডাটা থেকে যায়।
+            To install on a phone, download the first .apk file below (the one without "old-phones") and open it.
+            For a very old phone (from before 2017), take the "old-phones" file instead.
+            Installing over the previous version keeps all your data.
           files: halal-hisab-*.apk
           make_latest: true

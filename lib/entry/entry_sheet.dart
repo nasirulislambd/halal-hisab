@@ -9,7 +9,7 @@ import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
 
-/// মুছার আগে নিশ্চিত হওয়া; মুছলে "আনডু" করার সুযোগ।
+/// Confirm before deleting; after deleting, offer "Undo".
 Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -50,7 +50,7 @@ Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
   return true;
 }
 
-/// নতুন লেনদেন যোগ বা পুরনোটা এডিট করার শিট (নিচ থেকে ওঠে)।
+/// Sheet (slides up from the bottom) to add a new transaction or edit one.
 Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing}) {
   return showModalBottomSheet(
     context: context,
@@ -72,7 +72,7 @@ class EntrySheet extends StatefulWidget {
 class _EntrySheetState extends State<EntrySheet> {
   late TxType type = widget.initialType;
   late final TextEditingController amountCtrl;
-  TextEditingController? noteCtrl; // Autocomplete-এর নিজের কন্ট্রোলার
+  TextEditingController? noteCtrl; // Autocomplete's own controller
   late String noteText = widget.existing?.note ?? '';
   late DateTime dateTime = widget.existing?.dateTime ?? DateTime.now();
   int? categoryId;
@@ -171,7 +171,7 @@ class _EntrySheetState extends State<EntrySheet> {
       Navigator.pop(context);
       return;
     }
-    // "সেভ করে আরেকটা": তারিখ ও ধরন একই থাকে, টাকা ও নোট খালি হয়।
+    // "Save and add another": date and type stay, amount and note are cleared.
     setState(() {
       savedInfo = '✓ ${tr('সেভ হয়েছে', 'Saved')}: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
       amountCtrl.clear();
@@ -199,7 +199,7 @@ class _EntrySheetState extends State<EntrySheet> {
     final amountColor = isCredit ? AppColors.credit(context) : scheme.onSurface;
     final preview = hasOperator(amountCtrl.text) ? evaluateAmount(amountCtrl.text) : null;
 
-    // বেশি ব্যবহৃত ক্যাটাগরি আগে; বাছাই করাটা সবসময় দেখাবে
+    // Most used categories first; the selected one is always shown
     var chips = state.categoriesByUsage(type: type).take(12).toList();
     if (categoryId != null && !chips.any((c) => c.id == categoryId)) {
       final sel = state.categoryById[categoryId];
@@ -240,7 +240,7 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 16),
 
-            // টাকা
+            // Amount
             Container(
               padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
               decoration: BoxDecoration(
@@ -304,7 +304,7 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 16),
 
-            // ক্যাটাগরি
+            // Category
             Row(
               children: [
                 Text(tr('ক্যাটাগরি', 'Category'), style: Theme.of(context).textTheme.titleSmall),
@@ -346,7 +346,7 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 18),
 
-            // নোট (আগের নোট থেকে সাজেশন)
+            // Note (with suggestions from earlier notes)
             Autocomplete<String>(
               initialValue: TextEditingValue(text: noteText),
               optionsBuilder: (v) {
@@ -371,7 +371,7 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 12),
 
-            // তারিখ ও সময়
+            // Date and time
             Row(
               children: [
                 Expanded(

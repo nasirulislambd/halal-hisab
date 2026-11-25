@@ -12,12 +12,13 @@ import '../report/report_screen.dart';
 import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
 import 'overview_screen.dart';
 import 'transactions_screen.dart';
 
-/// মূল স্ক্রিন: উপরে নাম, পিরিয়ড ও ফিল্টার; মাঝে দুটি ট্যাব (ডানে-বামে সোয়াইপ
-/// করে বদলানো যায়); নিচে ভাসমান কাচের ডক (ট্যাব বদল ও নতুন লেনদেন)।
+/// Main screen: logo, name, filter and menu at the top, then the period; two tabs in the middle (swipe
+/// left/right to switch); a floating glass dock at the bottom (switch tabs, add a transaction).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -57,33 +58,32 @@ class _Header extends StatelessWidget {
     final state = AppScope.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 14, 2),
+      padding: const EdgeInsets.fromLTRB(18, 10, 14, 4),
       child: Row(
         children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(11),
+            child: Image.asset('assets/brand/logo.png', width: 38, height: 38, filterQuality: FilterQuality.medium),
+          ),
+          const SizedBox(width: 11),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr('আসসালামু আলাইকুম', 'Assalamu Alaikum'),
-                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tr('হালাল হিসাব', 'Halal Hisab'),
-                  style: TextStyle(
-                    fontSize: 26,
-                    height: 1.15,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.6,
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ],
+            child: Text(
+              tr('হালাল হিসাব', 'Halal Hisab'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: AppTheme.brandFont,
+                fontFamilyFallback: AppTheme.fontFallback,
+                fontSize: 23,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+                color: scheme.onSurface,
+              ),
             ),
           ),
           GlassIconButton(
-            icon: Icons.tune_rounded,
+            icon: Icons.filter_alt_outlined,
             tooltip: tr('ফিল্টার', 'Filter'),
             badge: state.filterActive,
             onTap: () => showFilterSheet(context),
@@ -142,7 +142,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// নিচের ভাসমান ডক: দুই ট্যাবের সুইচ আর + বাটন।
+/// The floating dock at the bottom: switch between the two tabs, and the + button.
 class _Dock extends StatelessWidget {
   const _Dock();
 
@@ -309,7 +309,7 @@ class _AddButton extends StatelessWidget {
   }
 }
 
-/// + চাপলে: খরচ না আয়?
+/// After +: expense or income?
 void chooseEntryType(BuildContext context) {
   showModalBottomSheet(
     context: context,

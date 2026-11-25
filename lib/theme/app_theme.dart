@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
 
-/// লাইট ও ডার্ক থিম। ফন্ট: ইংরেজি ও সংখ্যা Inter, বাংলা Hind Siliguri।
-/// দুটো ফন্টই অ্যাপের ভেতরে রাখা, ইন্টারনেট লাগে না।
+/// Light and dark themes. Fonts: Inter for English and digits, Hind Siliguri for Bangla.
+/// Both fonts are bundled in the app, no internet needed.
 class AppTheme {
   AppTheme._();
 
   static const fontFamily = 'Inter';
   static const fontFallback = ['HindSiliguri'];
+
+  /// The app name ("Halal Hisab") is written in Montserrat: wide and flat.
+  static const brandFont = 'Montserrat';
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(seedColor: AppColors.brandGreen, brightness: Brightness.light).copyWith(

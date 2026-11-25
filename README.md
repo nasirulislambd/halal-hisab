@@ -1,79 +1,89 @@
-# হালাল হিসাব (Halal Hisab)
+# Halal Hisab
 
-ব্যক্তিগত আয়-ব্যয়ের হিসাব রাখার Android অ্যাপ। বিজ্ঞাপন নেই, Play Store-এ নেই,
-সব ডাটা শুধু আপনার ফোনে থাকে। Flutter দিয়ে বানানো।
+A personal income and expense tracker for Android. No ads, not on the Play Store, and
+all data stays on your phone (plus your own Google Drive, if you turn on backup).
+Built with Flutter. The app is in English by default, with a full Bangla option.
 
-## ফোনে ইনস্টল
+## Install on a phone
 
-APK নিজে থেকেই GitHub-এ তৈরি হয় (main-এ প্রতিটা push-এর পর ৫-৬ মিনিটে)।
+GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 
-1. ফোনের ব্রাউজারে GitHub-এ লগইন করে এই রিপোর **Releases** পাতায় যান:
+1. On the phone, sign in to GitHub in the browser and open the **Releases** page:
    https://github.com/nasirulislambd/halal-hisab/releases/latest
-2. **Assets** এর নিচে প্রথম `halal-hisab-....apk` ফাইলে চাপ দিয়ে ডাউনলোড করুন
-   (খুব পুরনো ফোন হলে `...-old-phones.apk`)।
-3. ডাউনলোড হওয়া ফাইলটা খুলুন। "অজানা অ্যাপ ইনস্টল / Install unknown apps"
-   অনুমতি চাইলে ব্রাউজারকে অনুমতি দিন, তারপর **Install**।
-4. Play Protect সতর্ক করলে **More details → Install anyway** চাপুন
-   (অ্যাপটা Play Store-এ নেই বলে এটা দেখায়)।
-5. নতুন ভার্সন এলে একইভাবে ইনস্টল করুন, আগের ডাটা থেকে যায়।
+2. Under **Assets**, tap the first `halal-hisab-....apk` file to download it
+   (for a very old phone, take `...-old-phones.apk`).
+3. Open the downloaded file. If Android asks to allow "Install unknown apps" for the
+   browser, allow it, then tap **Install**.
+4. If Play Protect shows a warning, tap **More details → Install anyway**
+   (it shows this because the app is not from the Play Store).
+5. Install new versions the same way. Your data stays.
 
-## নিরাপত্তা ও গোপনীয়তা
+## Features
 
-* অ্যাপে **ইন্টারনেটের অনুমতি নেই** (`AndroidManifest.xml`-এ জোর করে মুছে দেওয়া)।
-  GitHub-এর প্রতিটা বিল্ডে APK-এর অনুমতিগুলো যাচাই হয়; INTERNET থাকলে বিল্ড ব্যর্থ হয়।
-* `allowBackup=false`: Google-এর অটো-ব্যাকআপ বা ফোন-টু-ফোন ট্রান্সফারে ডাটা যায় না।
-  ফোন বদলাতে অ্যাপের "ব্যাকআপ ও রিস্টোর" থেকে JSON ফাইল নিন।
-* ভবিষ্যতে Google Drive ব্যাকআপ যোগ হলে শুধু তখনই ইন্টারনেট অনুমতি লাগবে।
+* Overview with balance, income, expense and a donut chart by category.
+  Tap a slice to see its amount; tap the popup to see its entries.
+* Transaction list grouped by day. No swipe-to-delete; deleting always asks first.
+* Period chips (this week, this month, last month, this year, all, custom) and a filter
+  (date, type, category, note text) with an on/off switch.
+* PDF report by date or by category.
+* **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
+* **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
+  and bank statements, with column matching, category matching and a preview.
+* English and Bangla (with Bangla or English digits), light and dark theme.
+* The Halal Hisab logo as the app icon (adaptive, with a themed icon on Android 13+), and a
+  short logo animation when the app opens and when it is closed with the back button.
 
-## ভাষা
+## Privacy and security
 
-৩-ডট মেনু → **সেটিংস**: বাংলা / English, আর বাংলায় সংখ্যা বাংলা (১২৩) না ইংরেজি (123)।
-কোডে লেখা দেখাতে `tr('বাংলা', 'English')`, সংখ্যা দেখাতে `nd(123)` (`lib/l10n/lang.dart`)।
+* The app uses the internet **only** for Google Drive backup, and only while that switch
+  is on (Backup & restore screen). There are no ads, analytics or servers of ours.
+* Drive access uses the `drive.file` scope: the app can only see the files it created
+  (the "Halal Hisab Backup" folder), nothing else in your Drive.
+* Every GitHub build lists the APK's permissions and fails if anything other than
+  INTERNET / ACCESS_NETWORK_STATE shows up.
+* `allowBackup=false`: Android's own cloud backup and phone-to-phone transfer never copy
+  the database. Use Drive backup or a JSON backup file to move to a new phone.
 
-## স্ক্রিনশট (ডেভেলপারদের জন্য)
+## Google Drive backup: one-time Google Cloud setup
 
-`flutter test tool/screens_test.dart --update-goldens` নমুনা ডাটা দিয়ে প্রধান স্ক্রিনগুলোর ছবি ও
-নমুনা PDF `tool/screens/`-এ বানায়।
+Google only lets an app use Drive after it is registered. This is done once:
 
-## ফোল্ডারের কাঠামো (`lib/`)
+1. Open https://console.cloud.google.com with the Google account whose Drive should hold
+   the backups.
+2. Create a project named `Halal Hisab`.
+3. Search for **Google Drive API** and click **Enable**.
+4. Open **Google Auth Platform** → **Get started**: app name `Halal Hisab`, your e-mail as
+   support and contact e-mail, audience **External**, then **Create**.
+5. **Audience** → **Publish app** (otherwise Google asks you to sign in again every week).
+6. **Clients** → **Create client** → type **Android**:
+   * Package name: `com.nasirulislam.halal_hisab`
+   * SHA-1: `5B:43:57:EF:43:A8:B5:5C:0D:3F:19:C4:E4:41:88:2D:E8:41:AC:72`
 
-প্রতিটা অংশ আলাদা ফোল্ডারে, যাতে একটা একটা করে বদলানো যায়।
+Nothing has to be copied into the app: Google recognises it by the package name and the
+signing key. Then, in the app: **⋯ → Backup & restore → Back up to Drive**.
 
-| ফোল্ডার / ফাইল | কী আছে |
-|---|---|
-| `main.dart`, `app.dart` | অ্যাপ চালু হওয়া, থিম ও ভাষা সেট করা |
-| `theme/` | ব্র্যান্ডের রঙ (সবুজ, লাইম, হলুদ, সাদা-কালো; `app_colors.dart`) ও লাইট/ডার্ক থিম (`app_theme.dart`)। ফন্ট `assets/fonts/`-এ (Inter + Hind Siliguri) |
-| `data/` | ডাটা মডেল (`models.dart`: লেনদেন ও ক্যাটাগরি) ও ফোনের SQLite ডাটাবেস (`database.dart`), শুরুর ক্যাটাগরি তালিকাও এখানে |
-| `state/` | `app_state.dart`: সব হিসাব (টোটাল, চার্টের ভাগ, ফিল্টার প্রয়োগ) এক জায়গায় |
-| `filters/` | পিরিয়ড চিপ (এই সপ্তাহ, এই মাস...), ফিল্টার শিট, ফিল্টার অন/অফ ব্যানার। সপ্তাহ কোন দিন শুরু হবে সেটা `period.dart`-এ |
-| `screens/` | মূল স্ক্রিন: `home_screen.dart` (দুই ট্যাব), `overview_screen.dart` (সারসংক্ষেপ), `transactions_screen.dart` (লেনদেন তালিকা) |
-| `entry/` | লেনদেন যোগ/এডিট করার শিট (ক্যালকুলেটর, ক্যাটাগরি চিপ, নোট সাজেশন) |
-| `categories/` | ক্যাটাগরি ম্যানেজ স্ক্রিন (যোগ, নাম বদল, রঙ, মার্জ, মুছা) ও ক্যাটাগরি বাছাইয়ের ডায়ালগ |
-| `import_export/` | JSON ব্যাকআপ ও CSV এক্সপোর্ট/ইম্পোর্ট (`backup_service.dart`) ও তার স্ক্রিন |
-| `widgets/` | ছোট ছোট অংশ: কাচের মতো কার্ড/বাটন (`glass.dart`), ডোনাট চার্ট, ক্যাটাগরি আইকন |
-| `l10n/` | ভাষা (বাংলা/ইংরেজি) ও বাংলা সংখ্যা |
-| `settings/` | সেটিংস স্ক্রিন |
-| `report/` | PDF রিপোর্ট: অপশন স্ক্রিন, পাতা আঁকা, ছোট PDF লেখক |
-| `utils/` | টাকার ফরম্যাট (28,60,785), ছোট ক্যালকুলেটর, বাংলা তারিখ |
+The backup is checked when the app is opened and when it is closed or sent to the
+background. Entries can only change while the app is open, so no change is ever missed.
+The last 10 backups are kept in Drive.
 
-`test/` ফোল্ডারে টাকার ফরম্যাট, ক্যালকুলেটর ও পিরিয়ডের ছোট টেস্ট আছে।
+## Bulk import (CSV, Excel, PDF)
 
-## ডাটা কীভাবে রাখা হয়
+**⋯ → Backup & restore → Import from a file**, then pick the file:
 
-* টাকা পয়সায় পূর্ণসংখ্যা হিসেবে (150 টাকা = 15000), যাতে যোগফলে দশমিকের ভুল না হয়।
-* প্রতিটা লেনদেন: ধরন (খরচ/আয়), টাকা, তারিখ-সময়, ক্যাটাগরি, নোট, উৎস (নিজে লেখা / কোন ইম্পোর্ট)।
-* একই ক্যাটাগরি আয় ও খরচ দুইতেই ব্যবহার করা যায় (যেমন Brother, Lend)।
+* A Halal Hisab JSON backup goes straight to the summary (merge or replace all).
+* Any other file opens the **Import transactions** screen. The app guesses which column
+  is the date, amount, income / expense, type, category and note; you can change any of
+  them. Dates like `31/12/2024`, `12/31/2024`, `2024-12-31`, `31 Dec 2024`, Excel dates
+  and Bangla digits are understood. Amounts like `-1,500.00`, `৳ 1,500`, `(250)`,
+  `1,234 Dr` too.
+* Categories that the app does not have yet can be matched to an existing one.
+* PDF: the text of each page is read with its position and rebuilt into a table. Notes
+  that wrap onto a second line are joined back. Scanned (picture) PDFs and password
+  protected PDFs cannot be read.
+* **Merge** never adds the same transaction twice, and **Undo this import** removes only
+  the rows of that import.
 
-## ব্যাকআপ ও ফোন বদল
-
-৩-ডট মেনু → **ব্যাকআপ ও রিস্টোর**:
-
-* **ব্যাকআপ শেয়ার করুন** → JSON ফাইল Drive/Telegram-এ পাঠিয়ে রাখুন।
-* নতুন ফোনে অ্যাপ ইনস্টল করে **ফাইল থেকে ইম্পোর্ট** → ফাইলটা বাছুন → **সব বদলে দিন**।
-* **মিশিয়ে নিন** দিলে আগে থেকে থাকা একই লেনদেন দ্বিতীয়বার যোগ হয় না।
-  ভুল হলে "এই ইম্পোর্ট ফেরত নিন" চাপলে শুধু ওই ইম্পোর্টের লেনদেন মুছে যায়।
-
-### CSV ফরম্যাট (পুরনো অ্যাপের ডাটা আনার জন্য)
+The simple CSV format the app itself exports:
 
 ```
 date,time,type,category,note,amount
@@ -81,24 +91,62 @@ date,time,type,category,note,amount
 23/07/2026,,credit,Fiverr,,6990.00
 ```
 
-* `time` ফাঁকা থাকলে দুপুর ১২টা ধরা হয়।
-* `type` কলাম না থাকলে টাকার চিহ্ন দেখে ঠিক হয় (মাইনাস = খরচ)।
-* `category` কলাম না থাকলে `type` কলামকেই ক্যাটাগরি ধরা হয়
-  (পুরনো Bookkeeper PDF-এর "Type" কলামের মতো)।
+## Language
 
-## নিজে বিল্ড করা (পিসিতে)
+**⋯ → Settings**: English / Bangla, and in Bangla, Bangla (১২৩) or English (123) digits.
+In code, show text with `tr('Bangla', 'English')` and numbers with `nd(123)`
+(`lib/l10n/lang.dart`). The launcher name is "Halal Hisab", or "হালাল হিসাব" on phones set
+to Bangla.
 
-টুলগুলো আছে `E:\DevTools`-এ (Flutter, JDK 17, Android SDK)। PowerShell-এ:
+## Screenshots (for developers)
+
+`flutter test tool/screens_test.dart --update-goldens` renders the main screens with demo
+data, plus sample PDFs, into `tool/screens/`.
+
+## Code layout (`lib/`)
+
+| Folder / file | What is in it |
+|---|---|
+| `main.dart`, `app.dart` | App start, theme and language, automatic backup check |
+| `theme/` | Brand colours (green, lime, yellow, black and white; `app_colors.dart`) and light/dark themes (`app_theme.dart`). Fonts in `assets/fonts/` (Inter + Hind Siliguri, Montserrat for the app name). Logo in `assets/brand/` |
+| `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`), including the starting categories |
+| `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
+| `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
+| `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |
+| `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
+| `categories/` | Category management and the category picker |
+| `backup/` | Google Drive backup: REST client (`drive_client.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt` |
+| `import_export/` | JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
+| `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
+| `l10n/` | Language (English/Bangla) and Bangla digits |
+| `settings/` | Settings screen |
+| `report/` | PDF report: options screen, page drawing, a small PDF writer |
+| `utils/` | Money format (28,60,785), small calculator, dates |
+
+`test/` has tests for money formatting, the calculator, periods, the importers (with small
+synthetic CSV / Excel / PDF files in `test/fixtures/`) and the Drive client.
+
+## How data is stored
+
+* Money is stored in paisa as whole numbers (150 taka = 15000), so sums have no decimal errors.
+* Each transaction: type (expense/income), amount, date and time, category, note, and source
+  (typed in / which import).
+* The same category can be used for both income and expense (e.g. Brother, Lend).
+
+## Building on a PC
+
+The tools are in `E:\DevTools` (Flutter, JDK 17, Android SDK). In PowerShell:
 
 ```powershell
 cd "E:\Money Management app\halal_hisab"
 E:\DevTools\flutter\bin\flutter.bat build apk --release
 ```
 
-APK তৈরি হবে `build\app\outputs\flutter-apk\app-release.apk`-এ।
+The APK is written to `build\app\outputs\flutter-apk\app-release.apk`.
 
-### সাইনিং কী
+### Signing key
 
-`android/app/halal_hisab_shared.jks` দিয়ে সব APK সাইন হয় (GitHub ও পিসি দুই জায়গাতেই)।
-একই কী থাকায় নতুন ভার্সন পুরনোটার উপর আপডেট হয়, ডাটা মুছে না।
-কী-টা এই প্রাইভেট রিপোতেই রাখা, তাই **রিপো কখনো পাবলিক করবেন না**।
+Every APK (GitHub and PC) is signed with `android/app/halal_hisab_shared.jks`. With the same
+key, a new version installs over the old one and keeps the data, and Google Drive sign-in
+keeps working (its SHA-1 is registered in Google Cloud). The key is stored in this private
+repository, so **never make the repository public**.

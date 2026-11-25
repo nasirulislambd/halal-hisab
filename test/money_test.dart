@@ -29,7 +29,7 @@ void main() {
   });
 
   test('এই সপ্তাহ শনিবার থেকে', () {
-    // 25 Nov 2026 বুধবার -> সপ্তাহ শুরু 21 Nov শনিবার
+    // 25 Nov 2026 is a Wednesday -> the week starts on Saturday 21 Nov
     final w = const PeriodSelection(PeriodKind.thisWeek).window(DateTime(2026, 11, 25, 10));
     expect(w.start, DateTime(2026, 11, 21));
     expect(w.end, DateTime(2026, 11, 28));

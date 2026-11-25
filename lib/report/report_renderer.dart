@@ -9,7 +9,7 @@ import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import 'pdf_writer.dart';
 
-/// রিপোর্টে যা থাকবে।
+/// What goes into the report.
 class ReportData {
   ReportData({
     required this.txns,
@@ -19,7 +19,7 @@ class ReportData {
     required this.groupByCategory,
   });
 
-  /// যে লেনদেনগুলো রিপোর্টে যাবে (যেকোনো ক্রমে)
+  /// Transactions for the report (any order)
   final List<Txn> txns;
   final Map<int, TxCategory> categories;
   final String rangeText;
@@ -39,12 +39,12 @@ class _Item {
   final _Draw draw;
 }
 
-/// A4 পাতায় রিপোর্ট সাজিয়ে আঁকে, তারপর PDF বানায়।
+/// Lays the report out on A4 pages, draws them, then builds the PDF.
 class ReportRenderer {
   ReportRenderer(this.data);
   final ReportData data;
 
-  static const double scale = 2; // ~১৪৪ DPI, ছাপার জন্য যথেষ্ট পরিষ্কার
+  static const double scale = 2; // ~144 DPI, sharp enough for printing
   static const double margin = 34;
   static const double contentW = a4Width - margin * 2;
   static const double bottomLimit = a4Height - 44;
@@ -57,7 +57,7 @@ class ReportRenderer {
   static const _zebra = Color(0xFFF4F8F5);
   static const _amber = AppColors.amberDark;
 
-  // টেবিলের কলাম (x, প্রস্থ)
+  // Table columns (x, width)
   static const _cDate = (0.0, 62.0);
   static const _cTime = (62.0, 58.0);
   static const _cCat = (120.0, 104.0);
@@ -71,7 +71,7 @@ class ReportRenderer {
 
   String get generatedText => '${tr('তৈরি', 'Generated')}: ${fmtDateLong(DateTime.now())}, ${fmtTime(DateTime.now())}';
 
-  /// সব পাতা তৈরি করে PDF বাইট ফেরত দেয়। [onProgress] = (হয়েছে, মোট)
+  /// Builds all pages and returns the PDF bytes. [onProgress] = (done, total)
   Future<List<int>> build({void Function(int done, int total)? onProgress}) async {
     _compose();
     final images = <PdfPageImage>[];
@@ -85,10 +85,10 @@ class ReportRenderer {
 
   int get pageCount => _pages.length;
 
-  // ---------------- সাজানো ----------------
+  // ---------------- layout ----------------
   void _newPage({bool first = false}) {
     _pages.add([]);
-    _y = first ? margin : margin + 26; // পরের পাতায় উপরে ছোট শিরোনাম থাকে
+    _y = first ? margin : margin + 26; // later pages have a small title at the top
     if (!first && _repeatHeader != null) _put(_repeatHeader!, allowBreak: false);
   }
 
@@ -114,7 +114,7 @@ class ReportRenderer {
       sorted.sort((a, b) => a.dateTime.compareTo(b.dateTime));
     }
 
-    // ১. শিরোনাম
+    // 1. Title
     _put(
       _Item(92, (c, y) {
         final r = RRect.fromLTRBR(margin, y, a4Width - margin, y + 80, const Radius.circular(14));
@@ -164,7 +164,7 @@ class ReportRenderer {
       );
     }
 
-    // ২. মোট হিসাব
+    // 2. Totals
     _put(
       _Item(70, (c, y) {
         final w = (contentW - 16) / 3;
@@ -194,7 +194,7 @@ class ReportRenderer {
     );
     _gap(6);
 
-    // ৩. ক্যাটাগরি অনুযায়ী সারাংশ
+    // 3. Summary by category
     final byCat = <String, (int id, TxType type, int count, int sum)>{};
     for (final t in d.txns) {
       final k = '${t.categoryId}_${t.type.index}';
@@ -273,7 +273,7 @@ class ReportRenderer {
       _gap(14);
     }
 
-    // ৪. সব লেনদেন
+    // 4. All transactions
     _put(
       _sectionTitle(
         d.groupByCategory
@@ -331,7 +331,7 @@ class ReportRenderer {
         zebraIdx = 0;
         final name = d.catName(t.categoryId);
         final n = sorted.where((x) => x.categoryId == t.categoryId).length;
-        if (_y + 20 + 17 * 2 > bottomLimit) _newPage(); // শিরোনাম একা পাতার নিচে না থাকে
+        if (_y + 20 + 17 * 2 > bottomLimit) _newPage(); // never leave a group title alone at the bottom of a page
         _put(
           _Item(20, (c, y) {
             c.drawRRect(
@@ -365,7 +365,7 @@ class ReportRenderer {
     if (d.groupByCategory) subtotal();
     _repeatHeader = null;
 
-    // ৫. শেষে মোট
+    // 5. Grand total at the end
     _gap(4);
     _put(
       _Item(24, (c, y) {
@@ -430,7 +430,7 @@ class ReportRenderer {
     );
   }
 
-  // ---------------- আঁকা ----------------
+  // ---------------- drawing ----------------
   Future<PdfPageImage> _renderPage(int index) async {
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);
@@ -455,7 +455,7 @@ class ReportRenderer {
     for (final (item, y) in _pages[index]) {
       item.draw(c, y);
     }
-    // ফুটার
+    // Footer
     c.drawLine(Offset(margin, a4Height - 32), Offset(a4Width - margin, a4Height - 32), Paint()..color = _line);
     _text(c, generatedText, margin, a4Height - 26, 300, 8, _muted);
     _text(

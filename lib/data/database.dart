@@ -4,8 +4,8 @@ import 'package:sqflite/sqflite.dart';
 import '../theme/app_colors.dart';
 import 'models.dart';
 
-/// ফোনের ভেতরে SQLite ডাটাবেস (halal_hisab.db)। ইন্টারনেট লাগে না।
-/// টেবিল বদলাতে হলে [_version] বাড়িয়ে [_onUpgrade]-এ মাইগ্রেশন লিখুন।
+/// SQLite database inside the phone (halal_hisab.db). No internet needed.
+/// To change tables, raise [_version] and write the migration in [_onUpgrade].
 class AppDatabase {
   AppDatabase._(this.db);
   final Database db;
@@ -45,7 +45,7 @@ class AppDatabase {
     await db.execute('CREATE INDEX idx_tx_date ON transactions(date_time)');
     await db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)');
 
-    // শুরুর ক্যাটাগরি (পুরনো অ্যাপে সবচেয়ে বেশি ব্যবহৃত গুলো)। পরে যত খুশি যোগ করা যাবে।
+    // Starting categories (the most used ones in the old app). Any number can be added later.
     const seed = [
       'Bajar',
       'Pocket money',
@@ -79,7 +79,7 @@ class AppDatabase {
 
   static Future<void> _onUpgrade(Database db, int oldV, int newV) async {
     if (oldV < 2) {
-      // নতুন প্যালেট: পুরনো লাল/নীল/বেগুনি রঙ বদলে সবুজ-লাইম-হলুদ পরিবারের রঙ।
+      // New palette: old red/blue/purple colours become colours from the green-lime-yellow family.
       for (var i = 0; i < AppColors.legacyPalette.length; i++) {
         await db.update(
           'categories',
@@ -91,7 +91,7 @@ class AppDatabase {
     }
   }
 
-  // ---------- ক্যাটাগরি ----------
+  // ---------- categories ----------
   Future<List<TxCategory>> categories() async =>
       (await db.query('categories', orderBy: 'name COLLATE NOCASE')).map(TxCategory.fromDb).toList();
 
@@ -101,13 +101,13 @@ class AppDatabase {
 
   Future<void> deleteCategory(int id) => db.delete('categories', where: 'id = ?', whereArgs: [id]);
 
-  /// [fromId]-এর সব লেনদেন [intoId]-তে সরিয়ে [fromId] মুছে ফেলে।
+  /// Moves every transaction of [fromId] into [intoId], then deletes [fromId].
   Future<void> mergeCategory(int fromId, int intoId) => db.transaction((t) async {
     await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
     await t.delete('categories', where: 'id = ?', whereArgs: [fromId]);
   });
 
-  // ---------- লেনদেন ----------
+  // ---------- transactions ----------
   Future<List<Txn>> transactions() async =>
       (await db.query('transactions', orderBy: 'date_time DESC, id DESC')).map(Txn.fromDb).toList();
 
@@ -132,7 +132,7 @@ class AppDatabase {
     await t.delete('categories');
   });
 
-  // ---------- ছোট সেটিংস ----------
+  // ---------- small settings ----------
   Future<String?> getMeta(String key) async {
     final r = await db.query('meta', where: 'key = ?', whereArgs: [key]);
     return r.isEmpty ? null : r.first['value'] as String?;

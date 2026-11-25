@@ -1,5 +1,5 @@
-/// তারিখ ও সময় দেখানোর ফাংশন, বাংলা ও ইংরেজি দুই ভাষায়।
-/// বাংলা সংখ্যা চালু থাকলে সংখ্যাও বাংলায় আসে।
+/// Functions to show dates and times, in Bangla and English.
+/// With Bangla digits on, the numbers are Bangla too.
 library;
 
 import '../l10n/lang.dart';
@@ -33,7 +33,7 @@ const enMonths = [
   'December',
 ];
 
-/// DateTime.weekday: 1 = সোমবার ... 7 = রবিবার
+/// DateTime.weekday: 1 = Monday ... 7 = Sunday
 const bnWeekdays = ['সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার', 'রবিবার'];
 const enWeekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -48,14 +48,14 @@ String fmtDate(DateTime d) => nd('${two(d.day)}/${two(d.month)}/${d.year}');
 /// 24 নভেম্বর 2026 / 24 November 2026
 String fmtDateLong(DateTime d) => nd('${d.day} ${monthName(d.month)} ${d.year}');
 
-/// 24 নভে. (ছোট)
+/// 24 নভে. (short)
 String fmtDateShort(DateTime d) {
   final m = monthName(d.month);
   final short = Lang.isBn ? m : m.substring(0, 3);
   return nd('${d.day} $short');
 }
 
-/// আজ · 24 নভেম্বর, মঙ্গলবার (এ বছরের হলে বছর বাদ)
+/// Today · 24 November, Tuesday (year left out for this year)
 String fmtDayHeader(DateTime d, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final today = DateTime(n.year, n.month, n.day);
@@ -70,7 +70,7 @@ String fmtDayHeader(DateTime d, {DateTime? now}) {
   return nd('$prefix${d.day} ${monthName(d.month)}$year, ${weekdayName(d.weekday)}');
 }
 
-/// বাংলায়: "বিকাল ৩:৪৫", ইংরেজিতে: "3:45 PM"
+/// Bangla: "বিকাল ৩:৪৫", English: "3:45 PM"
 String fmtTime(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
   if (!Lang.isBn) {

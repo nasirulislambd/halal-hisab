@@ -1,13 +1,13 @@
-/// অ্যাপের মূল ডাটা: লেনদেন (Txn) ও ক্যাটাগরি (TxCategory)।
-/// পুরনো Bookkeeper PDF-এর প্রতিটি সারি (তারিখ, Type, Note, Amount)
-/// সরাসরি একটা Txn-এ বসে যায়: Type = ক্যাটাগরি, মাইনাস = খরচ।
+/// The app's core data: transactions (Txn) and categories (TxCategory).
+/// Each row of the old Bookkeeper PDF (date, Type, Note, Amount)
+/// maps straight onto one Txn: Type = category, negative = expense.
 library;
 
 import '../l10n/lang.dart';
 
 enum TxType {
-  debit, // খরচ
-  credit; // আয়
+  debit, // expense
+  credit; // income
 
   String get label => this == TxType.debit ? tr('খরচ', 'Expense') : tr('আয়', 'Income');
   int get dbValue => this == TxType.debit ? 0 : 1;
@@ -20,7 +20,7 @@ class TxCategory {
   final int? id;
   final String name;
 
-  /// ARGB রঙ (আইকনের জন্য)
+  /// ARGB colour (for the icon)
   final int color;
   final bool archived;
 
@@ -52,17 +52,17 @@ class Txn {
   final int? id;
   final TxType type;
 
-  /// সবসময় ধনাত্মক, পয়সায়। খরচ না আয় সেটা [type] বলে।
+  /// Always positive, in paisa. [type] says whether it is expense or income.
   final int amount;
   final DateTime dateTime;
   final int categoryId;
   final String note;
 
-  /// 'manual' = নিজে লেখা, 'import:<সময়>' = কোন ইম্পোর্ট থেকে এসেছে
+  /// 'manual' = typed in, 'import:<time>' = came from that import
   final String source;
   final DateTime createdAt;
 
-  /// আয় হলে +, খরচ হলে −
+  /// + for income, − for expense
   int get signedAmount => type == TxType.credit ? amount : -amount;
 
   Txn copyWith({

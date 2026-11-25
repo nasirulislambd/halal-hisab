@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 
-/// পুরো অ্যাপের পেছনের নরম রঙিন পটভূমি (সবুজ, লাইম ও হলুদের আভা)।
-/// এর উপরে কাচের মতো (ঝাপসা) কার্ড বসে।
+/// Soft coloured background behind the whole app (green, lime and yellow glows).
+/// Glass-like (blurred) cards sit on top of it.
 class GlassBackground extends StatelessWidget {
   const GlassBackground({super.key, required this.child});
   final Widget child;
@@ -49,7 +49,7 @@ class GlassBackground extends StatelessWidget {
   );
 }
 
-/// কাচের মতো কার্ড: পেছনটা ঝাপসা, হালকা সাদা আবরণ আর সাদা সরু বর্ডার।
+/// Glass card: blurred background, light white tint and a thin white border.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
@@ -101,7 +101,7 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// ঝাপসা ছাড়া হালকা কার্ড (লম্বা তালিকার জন্য, ফোন ধীর না হয়)।
+/// Light card without blur (for long lists, so the phone does not slow down).
 class SoftCard extends StatelessWidget {
   const SoftCard({super.key, required this.child, this.padding = EdgeInsets.zero, this.radius = 22});
   final Widget child;
@@ -132,7 +132,7 @@ class SoftCard extends StatelessWidget {
   }
 }
 
-/// গোল কাচের আইকন বাটন (ফিল্টার, মেনু)।
+/// Round glass icon button (filter, menu).
 class GlassIconButton extends StatelessWidget {
   const GlassIconButton({super.key, required this.icon, required this.onTap, this.tooltip, this.badge = false});
   final IconData icon;
@@ -166,7 +166,7 @@ class GlassIconButton extends StatelessWidget {
   }
 }
 
-/// iOS-এর মতো সেগমেন্টেড টগল: বাছাই করা অংশের নিচে সাদা "পিল" সরে যায়।
+/// iOS-style segmented toggle: a white "pill" slides under the selected part.
 class PillToggle<T> extends StatelessWidget {
   const PillToggle({
     super.key,
@@ -262,7 +262,7 @@ class PillToggle<T> extends StatelessWidget {
   }
 }
 
-/// বড় রঙিন বাটন (সবুজ গ্রেডিয়েন্ট বা হলুদ)।
+/// Big coloured button (green gradient or yellow).
 class BigButton extends StatelessWidget {
   const BigButton({
     super.key,
@@ -328,7 +328,7 @@ class BigButton extends StatelessWidget {
   }
 }
 
-/// সেকশনের শিরোনাম (ছোট, হালকা)
+/// Section title (small, light)
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key, this.trailing});
   final String text;
@@ -359,7 +359,7 @@ class SectionLabel extends StatelessWidget {
   }
 }
 
-/// একটা পাতার উপরের অংশ (পেছনে যাওয়ার বাটন ও শিরোনাম), কাচের পটভূমিতে।
+/// Top part of a page (back button and title) on the glass background.
 class GlassPage extends StatelessWidget {
   const GlassPage({super.key, required this.title, required this.body, this.actions = const [], this.floating});
   final String title;

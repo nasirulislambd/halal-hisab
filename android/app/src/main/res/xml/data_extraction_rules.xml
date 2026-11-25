@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+: ক্লাউড ব্যাকআপ ও অন্য ফোনে ট্রান্সফার, কোনোটাতেই অ্যাপের ডাটা যাবে না। -->
+<!-- Android 12+: app data goes neither to cloud backup nor to device-to-device transfer. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

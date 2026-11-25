@@ -1,7 +1,7 @@
 import '../l10n/lang.dart';
 import '../utils/bn_date.dart';
 
-/// উপরের পিরিয়ড চিপ: এই সপ্তাহ, এই মাস, গত মাস, এই বছর, সব, কাস্টম।
+/// The period chips at the top: this week, this month, last month, this year, all, custom.
 enum PeriodKind {
   thisWeek('এই সপ্তাহ', 'This week'),
   thisMonth('এই মাস', 'This month'),
@@ -16,11 +16,11 @@ enum PeriodKind {
   String get label => tr(_bn, _en);
 }
 
-/// বাংলাদেশে সপ্তাহ শনিবার থেকে শুরু। বদলাতে চাইলে এখানে DateTime.sunday/monday দিন।
+/// In Bangladesh the week starts on Saturday. Change it here to DateTime.sunday/monday if needed.
 const int weekStartsOn = DateTime.saturday;
 
-/// [start] থেকে [end] পর্যন্ত (end বাদ, অর্থাৎ end-এর আগের মুহূর্ত পর্যন্ত)।
-/// null মানে কোনো সীমা নেই।
+/// From [start] up to [end] (end excluded, i.e. up to the moment before end).
+/// null means no limit.
 class DateWindow {
   const DateWindow(this.start, this.end);
   final DateTime? start;
@@ -41,7 +41,7 @@ class PeriodSelection {
   const PeriodSelection(this.kind, {this.customFrom, this.customTo});
   final PeriodKind kind;
 
-  /// কাস্টম হলে: শুরুর দিন ও শেষের দিন (দুটোই অন্তর্ভুক্ত)
+  /// For custom: first day and last day (both included)
   final DateTime? customFrom;
   final DateTime? customTo;
 

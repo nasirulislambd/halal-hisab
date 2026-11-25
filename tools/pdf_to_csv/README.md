@@ -1,12 +1,16 @@
-# পুরনো Bookkeeper PDF → CSV
+# Old Bookkeeper PDF → CSV
 
-Node.js দিয়ে চলে, বাইরের কোনো প্যাকেজ লাগে না।
+> The app can now import PDFs directly (**Backup & restore → Import from a file**).
+> This script is kept as a fallback.
+
+Runs with Node.js, no outside packages needed.
 
 ```
 cd tools/pdf_to_csv
 node pdf2csv.js "path/to/Bookkeeper_xxx.pdf" "output.csv"
 ```
 
-শেষে মোট আয়/খরচ/ব্যালেন্স প্রিন্ট করে, PDF-এর শেষ পাতার টোটালের সাথে মিলিয়ে নিন।
-নমুনা PDF (01/07/2026–24/11/2026) দিয়ে যাচাই করা: ৪৮৮ সারি, আয় 131355, খরচ 142165, ব্যালেন্স −10810 — হুবহু মিলেছে।
-তৈরি CSV অ্যাপের "ব্যাকআপ ও রিস্টোর → ফাইল থেকে ইম্পোর্ট" দিয়ে আনা যায়।
+At the end it prints the total income / expense / balance; compare them with the totals
+on the last page of the PDF. Checked with a sample PDF (01/07/2026–24/11/2026): 488 rows,
+income 131355, expense 142165, balance −10810, an exact match.
+The CSV can be imported in the app with "Backup & restore → Import from a file".
