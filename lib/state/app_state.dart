@@ -46,7 +46,8 @@ class AppState extends ChangeNotifier {
   Map<int, TxCategory> _catById = {};
   List<Txn> _all = [];
 
-  PeriodSelection _period = const PeriodSelection(PeriodKind.thisMonth);
+  // The app opens on "All time"; the chips change it.
+  PeriodSelection _period = const PeriodSelection(PeriodKind.all);
   FilterCriteria _filter = FilterCriteria.empty;
   bool _filterOn = false;
 

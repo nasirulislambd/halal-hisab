@@ -343,7 +343,7 @@ function describeWindow(w){ if(!w[0]&&!w[1]) return t('allDates');
 let token = SS.get('hh_token');
 let data = {rev:-1, categories:[], txns:[]};
 let catById = new Map();
-let period = {kind:'thisMonth'};
+let period = {kind:'all'};
 let filter = {useDate:false, from:null, to:null, useType:false, type:'both', useCats:false, cats:new Set(), useNote:false, note:''};
 let filterOn = false;
 let chartMode = 'all';
@@ -469,7 +469,7 @@ function renderLive(){ const l=$('live'); l.classList.toggle('off', !online); l.
 function render(){
   renderLive();
   // periods
-  const kinds=['thisWeek','thisMonth','lastMonth','thisYear','allTime','custom'];
+  const kinds=['allTime','thisWeek','thisMonth','lastMonth','thisYear','custom'];
   const pd=$('periods'); pd.innerHTML='';
   const overridden = filterActive() && dateActive();
   for(const k of kinds){ const kind = k==='allTime'?'all':k;
@@ -632,7 +632,7 @@ function openEntry(existing, preset){
     el('label',{class:'f'}, t('dateTime')), when,
     err, acts, el('div',{class:'hint', style:'text-align:right'}, t('keys')));
   box.addEventListener('keydown',e=>{ if(e.key==='Enter' && e.target!==newName && e.target.tagName!=='BUTTON'){ e.preventDefault(); save(false); } });
-  setTimeout(()=>amount.focus(),30);
+  amount.focus();
 }
 $('addExp').onclick=()=>openEntry(null,'debit');
 $('addInc').onclick=()=>openEntry(null,'credit');

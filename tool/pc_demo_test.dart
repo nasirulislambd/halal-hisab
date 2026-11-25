@@ -53,7 +53,16 @@ void main() {
     print('PC demo: ${server.url}  code ${server.code}');
     File('${Directory.systemTemp.path}/hh_pc_code.txt').writeAsStringSync(server.code);
     final minutes = int.tryParse(Platform.environment['PC_DEMO_MINUTES'] ?? '') ?? 5;
-    await Future<void>.delayed(Duration(minutes: minutes));
+    // Touching <temp>/hh_phone_add adds an entry "on the phone", to check the page follows.
+    final trigger = File('${Directory.systemTemp.path}/hh_phone_add');
+    final end = DateTime.now().add(Duration(minutes: minutes));
+    while (DateTime.now().isBefore(end) && server.running) {
+      if (trigger.existsSync()) {
+        trigger.deleteSync();
+        await add(TxType.debit, 'Travel', 77, 0, 'added on phone');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     await server.stop();
   }, timeout: const Timeout(Duration(hours: 2)));
 }

@@ -1,13 +1,14 @@
 import '../l10n/lang.dart';
 import '../utils/bn_date.dart';
 
-/// The period chips at the top: this week, this month, last month, this year, all, custom.
+/// The period chips at the top: all time (the default), this week, this month, last month,
+/// this year, custom.
 enum PeriodKind {
+  all('সব সময়', 'All time'),
   thisWeek('এই সপ্তাহ', 'This week'),
   thisMonth('এই মাস', 'This month'),
   lastMonth('গত মাস', 'Last month'),
   thisYear('এই বছর', 'This year'),
-  all('সব সময়', 'All time'),
   custom('কাস্টম', 'Custom');
 
   const PeriodKind(this._bn, this._en);
