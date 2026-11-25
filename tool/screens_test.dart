@@ -16,10 +16,16 @@ import 'package:halal_hisab/import_export/backup_screen.dart';
 import 'package:halal_hisab/import_export/import_screen.dart';
 import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/pc_access/pc_screen.dart';
+import 'package:halal_hisab/pc_access/pc_server.dart';
+import 'package:halal_hisab/security/app_lock.dart';
+import 'package:halal_hisab/security/lock_screen.dart';
+import 'package:halal_hisab/security/lock_settings.dart';
 import 'package:halal_hisab/report/report_renderer.dart';
 import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/settings/settings_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
+import 'package:halal_hisab/theme/app_theme.dart';
 import 'package:halal_hisab/widgets/app_intro.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -260,5 +266,37 @@ void main() {
         File('tool/screens/report_${group ? 'by_category' : 'by_date'}.pdf').writeAsBytesSync(bytes);
       }
     });
+  });
+
+  testWidgets('app lock', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const SettingsScreen());
+    final lock = AppLock.of(state.db);
+    await tester.runAsync(() => lock.setPin('4821'));
+    await tester.pumpWidget(HalalHisabApp(state: state, home: const SettingsScreen(), intro: false));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+    await _shot(tester, '14_lock_settings');
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: LockScreen(lock: lock, onUnlocked: () {}),
+      ),
+    );
+    await tester.tap(find.text('4'));
+    await tester.tap(find.text('8'));
+    await _shot(tester, '15_lock_screen');
+    expect(find.byType(LockSettingsCard), findsNothing);
+  });
+
+  testWidgets('use from pc', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const PcScreen());
+    final pc = PcServer.of(state);
+    await tester.runAsync(() => pc.setEnabled(true));
+    await tester.pumpAndSettle();
+    await _shot(tester, '16_use_from_pc');
+    await tester.runAsync(() => pc.setEnabled(false));
   });
 }

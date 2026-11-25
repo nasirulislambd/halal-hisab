@@ -351,6 +351,9 @@ class BackupService {
 
   // ------------------------------------------------------------ CSV helpers
   static String _csvCell(String v) {
+    // A note like "=HYPERLINK(...)" would run as a formula when the CSV is opened in
+    // Excel / Sheets ("CSV injection"). A leading apostrophe keeps it plain text.
+    if (v.isNotEmpty && '=+-@\t\r'.contains(v[0])) v = "'$v";
     if (v.contains(',') || v.contains('"') || v.contains('\n')) {
       return '"${v.replaceAll('"', '""')}"';
     }

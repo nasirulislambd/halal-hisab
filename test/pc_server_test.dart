@@ -70,7 +70,7 @@ void main() {
     expect(s2, 401);
   });
 
-  test('a wrong code is refused and too many wrong codes make a new code', () async {
+  test('a wrong code is refused; too many wrong codes make a new code and a wait', () async {
     final first = server.code;
     final wrong = first == '1111' ? '2222' : '1111';
     for (var i = 1; i < PcServer.maxWrongTries; i++) {
@@ -80,11 +80,59 @@ void main() {
     }
     final (status, j) = await call('POST', '/api/pair', body: {'code': wrong});
     expect(status, 429);
-    expect(j['error'], 'new_code');
+    expect(j['error'], 'wait');
     expect(server.code, isNot(first));
-    // The old code no longer works.
-    final (s2, _) = await call('POST', '/api/pair', body: {'code': first});
-    expect(s2, 403);
+    expect(server.wrongCodeCount, PcServer.maxWrongTries);
+    // Even the right (new) code must wait now.
+    final (s2, j2) = await call('POST', '/api/pair', body: {'code': server.code});
+    expect(s2, 429);
+    expect(j2['error'], 'wait');
+    // The owner pressing "New code" on the phone lifts the wait.
+    server.disconnectAll();
+    await pair();
+  });
+
+  test('a connected computer stays connected when the code changes', () async {
+    final token = await pair();
+    server.disconnectAll(); // also makes a new code
+    final (s1, _) = await call('GET', '/api/data', token: token);
+    expect(s1, 401); // disconnect all really disconnects
+    final token2 = await pair();
+    final wrong = server.code == '1111' ? '2222' : '1111';
+    for (var i = 0; i < PcServer.maxWrongTries; i++) {
+      await call('POST', '/api/pair', body: {'code': wrong});
+    }
+    // The code changed after the wrong tries, but the connected computer still works.
+    final (s2, _) = await call('GET', '/api/data', token: token2);
+    expect(s2, 200);
+  });
+
+  test('requests through another host name or from another site are refused', () async {
+    final token = await pair();
+    Future<int> raw(String method, String path, Map<String, String> headers, {String? body}) async {
+      final req = await client.openUrl(method, Uri.parse('${server.url}$path'));
+      headers.forEach(req.headers.set);
+      if (body != null) req.write(body);
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode;
+    }
+
+    // DNS rebinding: a web site's own name pointing at the phone.
+    expect(await raw('GET', '/api/data', {'host': 'evil.example:${server.port}', 'x-token': token}), 403);
+    expect(await raw('GET', '/', {'host': 'evil.example'}), 403);
+    // A page from another address.
+    expect(
+      await raw('GET', '/api/data', {'origin': 'http://192.168.1.50:8080', 'x-token': token}),
+      403,
+    );
+    // Same page is fine.
+    expect(await raw('GET', '/api/data', {'origin': server.url, 'x-token': token}), 200);
+    // A plain form post (not JSON) is refused.
+    expect(
+      await raw('POST', '/api/pair', {'content-type': 'text/plain'}, body: '{"code":"${server.code}"}'),
+      415,
+    );
   });
 
   test('add, edit and delete entries from the PC; the phone state follows', () async {

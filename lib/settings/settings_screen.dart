@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/lang.dart';
+import '../security/app_lock.dart';
+import '../security/lock_settings.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-const appVersion = '0.4.1';
+const appVersion = '0.4.2';
 
 /// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {
@@ -66,6 +68,8 @@ class SettingsScreen extends StatelessWidget {
               onChanged: state.setThemeMode,
             ),
           ),
+          SectionLabel(tr('অ্যাপ লক', 'App lock')),
+          LockSettingsCard(lock: AppLock.of(state.db)),
           SectionLabel(tr('গোপনীয়তা ও নিরাপত্তা', 'Privacy & security')),
           SoftCard(
             padding: const EdgeInsets.all(18),
@@ -84,10 +88,10 @@ class SettingsScreen extends StatelessWidget {
                 _point(
                   context,
                   Icons.computer_rounded,
-                  tr('পিসি থেকে ব্যবহার শুধু বাসার WiFi-তে', 'Use from PC stays on your WiFi'),
+                  tr('পিসি থেকে ব্যবহার শুধু একই WiFi-তে', 'Use from PC stays on your WiFi'),
                   tr(
-                    'চালু করলে শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে।',
-                    'When on, only a computer on the same WiFi can connect, with the code. Data stays on the phone.',
+                    'শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে। কম্পিউটার যুক্ত থাকলে তবেই অ্যাপ ব্যাকগ্রাউন্ডে চলে।',
+                    'Only a computer on the same WiFi can connect, with the code. Data stays on the phone. The app runs in the background only while a computer is connected.',
                   ),
                 ),
                 _point(

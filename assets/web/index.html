@@ -240,7 +240,8 @@ const T = {
   pairTitle:['Connect to your phone','ফোনের সাথে যুক্ত করুন'],
   pairHelp:['Type the 4-digit code shown on the phone (Use from PC screen).','ফোনের "পিসি থেকে ব্যবহার" স্ক্রিনে দেখানো ৪ অঙ্কের কোড লিখুন।'],
   wrongCode:['Wrong code. {n} tries left.','কোড ভুল। আর {n} বার চেষ্টা করা যাবে।'],
-  newCode:['Too many wrong tries. The phone now shows a new code.','অনেকবার ভুল হয়েছে। ফোনে এখন নতুন কোড দেখাচ্ছে।'],
+  newCode:['Too many wrong tries. Please wait {n} minutes, or press "New code" on the phone.','অনেকবার ভুল হয়েছে। {n} মিনিট অপেক্ষা করুন, অথবা ফোনে "নতুন কোড" চাপুন।'],
+  tooMany:['Too many computers are connected. Disconnect one first.','অনেকগুলো কম্পিউটার যুক্ত আছে। আগে একটা বিচ্ছিন্ন করুন।'],
   noPhone:['Cannot reach the phone. Is "Use from PC" still on?','ফোনে পৌঁছানো যাচ্ছে না। "পিসি থেকে ব্যবহার" কি চালু আছে?'],
   connected:['Connected to phone','ফোনের সাথে যুক্ত'],
   offline:['Phone not reachable','ফোন পাওয়া যাচ্ছে না'],
@@ -429,7 +430,7 @@ async function pair(){
     const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
     const j=await r.json().catch(()=>({}));
     if(r.ok){ token=j.token; SS.set('hh_token',token); applySettings(j); await enterApp(); return; }
-    msg.textContent = j.error==='new_code' ? t('newCode') : t('wrongCode', j.triesLeft);
+    msg.textContent = j.error==='wait' ? t('newCode', Math.ceil((j.seconds||60)/60)) : j.error==='too_many_computers' ? t('tooMany') : t('wrongCode', j.triesLeft);
   }catch(e){ msg.textContent=t('noPhone'); }
   boxes.forEach(b=>b.value=''); boxes[0].focus();
 }

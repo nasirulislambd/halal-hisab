@@ -10,35 +10,52 @@ import '../data/models.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 
-/// "Use from PC": a small web server that runs inside the app, only while the
-/// user has it switched on.
+/// "Use from PC": a small web server that runs inside the app.
 ///
 /// A computer on the same WiFi opens `http://<phone address>:8080`, types the
 /// 4-digit code shown on the phone, and gets a web page to see, add, edit and
 /// delete entries. Every change goes through [AppState], so it is saved straight
 /// into the phone's own database and the phone screen updates at once.
 ///
+/// When it runs:
+/// * The switch on the "Use from PC" screen is remembered. While it is on, the server
+///   listens whenever the app is open, so a computer can connect with the code.
+/// * Once a computer is connected, the app keeps serving it in the background, even
+///   after the app is closed (Android shows a small notification with a Disconnect
+///   button). See `PcService.kt`.
+/// * When the last computer disconnects (Disconnect on the page or in the
+///   notification, or [pcIdle] without hearing from it) the background part stops.
+///   If the app is not open at that moment the server stops too, so nothing runs in
+///   the background when no computer is using it.
+///
 /// Safety:
 /// * Only devices on the local network are answered (private addresses such as
 ///   192.168.x.x / 10.x.x.x). Nothing is ever sent to the internet.
-/// * Without the right code nothing can be read. After [maxWrongTries] wrong
-///   codes a new code is made, so guessing does not work.
-/// * The code and every paired computer are forgotten when the server stops.
-///   It stops when the switch is turned off, when the app closes, and after
-///   [idleTimeout] with no use.
+/// * Without the right code nothing can be read. The code changes every
+///   [codeLifetime]; a computer that is already connected stays connected, a new or
+///   returning one needs the current code. After [maxWrongTries] wrong codes a new
+///   code is made at once, so guessing does not work.
+/// * The codes and every paired computer are forgotten when the server stops.
 class PcServer extends ChangeNotifier {
-  PcServer._(this.state, this._loadAsset, this._allowLoopback);
+  PcServer._(this.state, this._loadAsset, this._allowLoopback, this._native) {
+    _native?.setMethodCallHandler((call) async {
+      // The notification's Disconnect button.
+      if (call.method == 'disconnectAll') disconnectAll();
+      return null;
+    });
+  }
 
-  /// For tests: a server whose assets come from [loadAsset] and which also
-  /// answers this computer (127.0.0.1).
+  /// For tests: a server whose assets come from [loadAsset], which also answers this
+  /// computer (127.0.0.1) and has no Android parts.
   @visibleForTesting
   factory PcServer.forTest(AppState state, Future<List<int>> Function(String path) loadAsset) =>
-      PcServer._(state, loadAsset, true);
+      PcServer._(state, loadAsset, true, null);
 
   static final _instances = Expando<PcServer>();
 
   /// The one server for the app.
-  static PcServer of(AppState state) => _instances[state] ??= PcServer._(state, _bundleAsset, false);
+  static PcServer of(AppState state) =>
+      _instances[state] ??= PcServer._(state, _bundleAsset, false, const MethodChannel('halal_hisab/pc'));
 
   static Future<List<int>> _bundleAsset(String path) async {
     final data = await rootBundle.load(path);
@@ -48,22 +65,55 @@ class PcServer extends ChangeNotifier {
   final AppState state;
   final Future<List<int>> Function(String path) _loadAsset;
   final bool _allowLoopback;
+  final MethodChannel? _native;
 
   static const defaultPort = 8080;
   static const maxWrongTries = 5;
-  static const idleTimeout = Duration(minutes: 30);
+
+  /// At most this many computers at the same time.
+  static const maxComputers = 5;
+
+  /// A new code is made this often (for new connections only).
+  static const codeLifetime = Duration(minutes: 5);
+
+  /// A computer that has not been heard from for this long counts as gone.
+  /// (The page checks in every few seconds while it is open.)
+  static const pcIdle = Duration(minutes: 10);
+
+  static const _kOn = 'pc_on';
 
   HttpServer? _server;
   String? _address;
   String _code = '';
-  final _tokens = <String>{};
+  DateTime _codeMadeAt = DateTime.now();
+  final _tokens = <String, DateTime>{}; // token -> last heard from
   int _wrongTries = 0;
+  int _lockRounds = 0;
+  DateTime? _blockedUntil;
   int _rev = 0;
-  Timer? _idle;
+
+  /// Wrong codes typed since the server started (shown on the phone as a warning).
+  int wrongCodeCount = 0;
+
+  /// After many wrong codes, new connections must wait this long.
+  Duration? get pairingBlockedFor {
+    final b = _blockedUntil;
+    if (b == null) return null;
+    final left = b.difference(DateTime.now());
+    return left.isNegative ? null : left;
+  }
+  Timer? _codeTimer;
+  Timer? _sweep;
+  bool _background = false; // PcService is running
+  bool _appVisible = true;
+  bool _enabled = false;
   final _rng = Random.secure();
 
   /// Why the last start failed (null = no problem).
   String? error;
+
+  /// The user's switch (remembered).
+  bool get enabled => _enabled;
 
   bool get running => _server != null;
 
@@ -77,8 +127,41 @@ class PcServer extends ChangeNotifier {
   /// 4-digit pairing code.
   String get code => _code;
 
-  /// How many computers are paired right now.
+  /// When the current code is replaced by a new one.
+  DateTime get codeExpiresAt => _codeMadeAt.add(codeLifetime);
+
+  /// How many computers are connected right now.
   int get pairedCount => _tokens.length;
+
+  // ---------------- the switch and the app's life ----------------
+
+  /// At app start: turn the server on again if the switch was left on.
+  Future<void> restore() async {
+    _enabled = await state.db.getMeta(_kOn) == '1';
+    if (_enabled) await start();
+  }
+
+  /// The switch on the "Use from PC" screen.
+  Future<bool> setEnabled(bool on) async {
+    _enabled = on;
+    await state.db.setMeta(_kOn, on ? '1' : '0');
+    if (on) return start();
+    await stop();
+    return true;
+  }
+
+  /// The app went to the background or was closed.
+  void appHidden() {
+    _appVisible = false;
+    // Nobody connected: nothing needs to run in the background.
+    if (_tokens.isEmpty) stop();
+  }
+
+  /// The app is on screen again.
+  void appShown() {
+    _appVisible = true;
+    if (_enabled && !running) start();
+  }
 
   // ---------------- start / stop ----------------
 
@@ -111,9 +194,12 @@ class PcServer extends ChangeNotifier {
     server.idleTimeout = const Duration(seconds: 20);
     _server = server;
     _address = ip;
+    wrongCodeCount = 0;
+    _lockRounds = 0;
+    _blockedUntil = null;
     _newCode();
     state.addListener(_onDataChanged);
-    _touch();
+    _sweep = Timer.periodic(const Duration(seconds: 30), (_) => _forgetQuietPcs());
     server.listen(_handle, onError: (_) {});
     notifyListeners();
     return true;
@@ -123,19 +209,29 @@ class PcServer extends ChangeNotifier {
     final s = _server;
     if (s == null) return;
     _server = null;
-    _idle?.cancel();
-    _idle = null;
+    _codeTimer?.cancel();
+    _sweep?.cancel();
     _tokens.clear();
     _code = '';
     state.removeListener(_onDataChanged);
+    _setBackground(false);
     notifyListeners();
     await s.close(force: true);
   }
 
-  /// Makes a new code and disconnects every paired computer.
+  /// Makes a new code and disconnects every computer.
   void resetCode() {
+    disconnectAll();
+  }
+
+  /// Disconnects every computer (they need the new code to come back).
+  void disconnectAll() {
     _tokens.clear();
-    _newCode();
+    // Done by the owner on the phone: also lifts a wait caused by wrong codes.
+    _blockedUntil = null;
+    _lockRounds = 0;
+    if (running) _newCode();
+    _lastPcGone();
     notifyListeners();
   }
 
@@ -145,14 +241,47 @@ class PcServer extends ChangeNotifier {
       c = (1000 + _rng.nextInt(9000)).toString();
     }
     _code = c;
+    _codeMadeAt = DateTime.now();
     _wrongTries = 0;
+    _codeTimer?.cancel();
+    _codeTimer = Timer(codeLifetime, () {
+      if (!running) return;
+      _newCode();
+      notifyListeners();
+    });
   }
 
   void _onDataChanged() => _rev++;
 
-  void _touch() {
-    _idle?.cancel();
-    _idle = Timer(idleTimeout, stop);
+  void _forgetQuietPcs() {
+    if (_tokens.isEmpty) return;
+    final now = DateTime.now();
+    _tokens.removeWhere((_, seen) => now.difference(seen) > pcIdle);
+    if (_tokens.isEmpty) {
+      _lastPcGone();
+      notifyListeners();
+    }
+  }
+
+  void _lastPcGone() {
+    _setBackground(false);
+    if (!_appVisible) stop();
+  }
+
+  /// The Android part that keeps the app alive while a computer is connected.
+  void _setBackground(bool on) {
+    if (on == _background) return;
+    _background = on;
+    final n = _native;
+    if (n == null) return;
+    if (on) {
+      n.invokeMethod('start', {
+        'text': tr('একটি কম্পিউটার যুক্ত আছে', 'A computer is connected'),
+        'action': tr('সংযোগ বন্ধ', 'Disconnect'),
+      }).catchError((_) => null);
+    } else {
+      n.invokeMethod('stop').catchError((_) => null);
+    }
   }
 
   /// The phone's address on the WiFi (or on its own hotspot). null when there is none.
@@ -206,16 +335,35 @@ class PcServer extends ChangeNotifier {
         await res.close();
         return;
       }
-      _touch();
       res.headers
         ..set('Cache-Control', 'no-store')
         ..set('X-Content-Type-Options', 'nosniff')
         ..set('X-Frame-Options', 'DENY')
-        ..set('Referrer-Policy', 'no-referrer');
+        ..set('Referrer-Policy', 'no-referrer')
+        ..set(
+          'Content-Security-Policy',
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+              "img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; "
+              "base-uri 'none'; form-action 'none'",
+        );
+
+      // Only http://<phone IP>:<port>. A web site that points its own name at the
+      // phone's address ("DNS rebinding") is refused, and so is any request sent by
+      // a page from another address (checked with the Origin header).
+      if (!_sameSite(req)) {
+        res.statusCode = HttpStatus.forbidden;
+        await res.close();
+        return;
+      }
 
       final path = req.uri.path;
       if (!path.startsWith('/api/')) {
         await _static(req, path);
+        return;
+      }
+      // Every API call carries JSON: a plain HTML form from another page cannot send that.
+      if ((req.method == 'POST' || req.method == 'PUT') && req.headers.contentType?.mimeType != 'application/json') {
+        await _json(res, {'error': 'bad_request'}, status: HttpStatus.unsupportedMediaType);
         return;
       }
       if (path == '/api/pair' && req.method == 'POST') {
@@ -223,10 +371,11 @@ class PcServer extends ChangeNotifier {
         return;
       }
       final token = req.headers.value('x-token');
-      if (token == null || !_tokens.contains(token)) {
+      if (token == null || !_tokens.containsKey(token)) {
         await _json(res, {'error': 'not_paired'}, status: HttpStatus.unauthorized);
         return;
       }
+      _tokens[token] = DateTime.now();
       await _api(req, path);
     } catch (e) {
       try {
@@ -265,28 +414,56 @@ class PcServer extends ChangeNotifier {
   }
 
   Future<void> _pair(HttpRequest req) async {
+    final wait = pairingBlockedFor;
+    if (wait != null) {
+      await _json(req.response, {'error': 'wait', 'seconds': wait.inSeconds + 1}, status: HttpStatus.tooManyRequests);
+      return;
+    }
     final body = await _body(req);
     final given = '${body['code'] ?? ''}'.trim();
-    if (given.isNotEmpty && given == _code) {
-      final token = List.generate(24, (_) => _rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-      _tokens.add(token);
+    if (given.length == 4 && given == _code && _tokens.length < maxComputers) {
+      final token = List.generate(32, (_) => _rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      _tokens[token] = DateTime.now();
       _wrongTries = 0;
+      _lockRounds = 0;
+      _setBackground(true);
       notifyListeners();
       await _json(req.response, {'token': token, ..._settings()});
       return;
     }
-    _wrongTries++;
-    if (_wrongTries >= maxWrongTries) {
-      // Too many guesses: this code is finished. The phone shows the new one.
-      _newCode();
-      notifyListeners();
-      await _json(req.response, {'error': 'new_code'}, status: HttpStatus.tooManyRequests);
+    if (given == _code) {
+      await _json(req.response, {'error': 'too_many_computers'}, status: HttpStatus.forbidden);
       return;
     }
+    _wrongTries++;
+    wrongCodeCount++;
+    if (_wrongTries >= maxWrongTries) {
+      // Too many guesses: this code is finished, and new tries must wait, longer each
+      // time (1, 2, 4, 8 ... up to 30 minutes). Guessing 4 digits this way takes years.
+      _lockRounds++;
+      final mins = min(30, 1 << (_lockRounds - 1));
+      _blockedUntil = DateTime.now().add(Duration(minutes: mins));
+      _newCode();
+      notifyListeners();
+      await _json(req.response, {'error': 'wait', 'seconds': mins * 60}, status: HttpStatus.tooManyRequests);
+      return;
+    }
+    notifyListeners();
     await _json(req.response, {
       'error': 'wrong_code',
       'triesLeft': maxWrongTries - _wrongTries,
     }, status: HttpStatus.forbidden);
+  }
+
+  bool _sameSite(HttpRequest req) {
+    final host = req.headers.host;
+    final hostIp = host == null ? null : InternetAddress.tryParse(host);
+    if (hostIp == null) return false;
+    if (!(isLocalNetwork(hostIp) || (_allowLoopback && hostIp.isLoopback))) return false;
+    final origin = req.headers.value('origin');
+    if (origin == null) return true;
+    final o = Uri.tryParse(origin);
+    return o != null && o.scheme == 'http' && o.host == host && (o.hasPort ? o.port : 80) == (req.headers.port ?? 80);
   }
 
   Map<String, Object?> _settings() => {'lang': Lang.isBn ? 'bn' : 'en', 'bnDigits': Lang.bnDigits};
@@ -305,15 +482,18 @@ class PcServer extends ChangeNotifier {
     // POST /api/bye  (forget this computer)
     if (m == 'POST' && path == '/api/bye') {
       _tokens.remove(req.headers.value('x-token'));
+      await _json(res, {'ok': true});
+      // Answer first: this may stop the server when the app is not open.
+      if (_tokens.isEmpty) _lastPcGone();
       notifyListeners();
-      return _json(res, {'ok': true});
+      return;
     }
 
     if (seg.first == 'txns') {
       // POST /api/txns/delete {ids: [..]}
       if (m == 'POST' && seg.length == 2 && seg[1] == 'delete') {
         final body = await _body(req);
-        final ids = (body['ids'] as List? ?? const []).whereType<int>().toSet();
+        final ids = (body['ids'] as List? ?? const []).whereType<int>().take(100000).toSet();
         var n = 0;
         for (final id in ids) {
           if (await state.deleteTxn(id) != null) n++;

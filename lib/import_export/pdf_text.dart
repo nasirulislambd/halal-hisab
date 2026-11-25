@@ -9,9 +9,10 @@
 library;
 
 import 'dart:convert';
-import 'dart:io' show ZLibDecoder;
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'safe_inflate.dart';
 
 class PdfImportException implements Exception {
   PdfImportException(this.kind);
@@ -534,22 +535,8 @@ class PdfTextExtractor {
     return s._decoded = data;
   }
 
-  static Uint8List _inflate(Uint8List data) {
-    try {
-      return Uint8List.fromList(ZLibDecoder().convert(data));
-    } catch (_) {
-      // Damaged or truncated stream: keep whatever could be decoded.
-      final out = BytesBuilder(copy: false);
-      try {
-        final sink = ZLibDecoder().startChunkedConversion(_CollectSink(out));
-        for (var i = 0; i < data.length; i += 512) {
-          sink.add(data.sublist(i, math.min(data.length, i + 512)));
-        }
-        sink.close();
-      } catch (_) {}
-      return out.takeBytes();
-    }
-  }
+  // Damaged or truncated streams keep whatever could be decoded; huge ones stop (zip bomb).
+  static Uint8List _inflate(Uint8List data) => inflateCapped(data, lenient: true);
 
   static Uint8List _asciiHex(Uint8List d) {
     final digits = <int>[];
@@ -606,15 +593,6 @@ class PdfTextExtractor {
     final key = fontRef is _Ref ? fontRef.n : (fontRef ?? 'none');
     return _fonts.putIfAbsent(key, () => _Font.load(this, dictOf(fontRef)));
   }
-}
-
-class _CollectSink implements Sink<List<int>> {
-  _CollectSink(this.out);
-  final BytesBuilder out;
-  @override
-  void add(List<int> data) => out.add(data);
-  @override
-  void close() {}
 }
 
 // ---------------------------------------------------------------- fonts

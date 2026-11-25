@@ -41,16 +41,23 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
   is on (Backup & restore screen). "Use from PC" works only inside the local WiFi. There are no ads, analytics or servers of ours.
 * Drive access uses the `drive.file` scope: the app can only see the files it created
   (the "Halal Hisab Backup" folder), nothing else in your Drive.
-* Every GitHub build lists the APK's permissions and fails if anything other than
-  INTERNET / ACCESS_NETWORK_STATE shows up.
+* The database is only touched through parameterised queries (no SQL is built from text).
+* Imported files are only read, never run. .xlsx and .pdf contents are unpacked with a size
+  limit (no "zip bombs"), and CSV export guards notes that start with `=`, `+`, `-` or `@`
+  so Excel does not run them as formulas.
+* Every GitHub build lists the APK's permissions and fails if anything outside the list
+  below shows up.
+* Permissions: INTERNET (Drive backup, Use from PC on the local WiFi), FOREGROUND_SERVICE /
+  POST_NOTIFICATIONS / WAKE_LOCK (Use from PC while a computer is connected), USE_BIOMETRIC
+  (app lock). The build fails if anything else appears.
 * `allowBackup=false`: Android's own cloud backup and phone-to-phone transfer never copy
   the database. Use Drive backup or a JSON backup file to move to a new phone.
 
 ## Use from PC (same WiFi)
 
 1. Put the phone and the computer on the same WiFi (or connect the computer to the phone's hotspot).
-2. In the app: **⋯ → Use from PC**, turn the switch on. The screen shows an address such as
-   `192.168.1.7:8080` and a 4-digit code.
+2. In the app: **⋯ → Use from PC**, turn the switch on (it stays on). While the app is open
+   the screen shows an address such as `192.168.1.7:8080` and a 4-digit code.
 3. Type the address in the computer's browser (Chrome / Edge), then the code.
 
 The page shows the balance, the donut chart, the period chips and the filter, and lets you
@@ -58,18 +65,39 @@ add, edit and delete entries (tick entries, then **Delete**) and manage categori
 change is saved straight into the phone's database; changes made on the phone appear on the
 page within a few seconds.
 
+When it runs:
+
+* With the switch on, the phone listens for a computer **only while the app is open**.
+* Once a computer is connected you can close the app: it keeps serving the computer in the
+  background, with a small notification ("A computer is connected") and a **Disconnect**
+  button. The Wi-Fi is kept awake meanwhile, which uses a little battery.
+* When the last computer disconnects (Disconnect on the page or in the notification, or 10
+  minutes without hearing from it), the background part stops. With the app closed and no
+  computer connected, nothing runs in the background.
+
 How it stays private:
 
-* The server runs inside the app only while the switch is on. It stops when you turn it
-  off, when the app closes, or after 30 minutes without use.
 * It answers only devices on the local network (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
   Nothing goes to the internet and there is no hosting or cloud.
-* Nothing can be read without the code. After 5 wrong codes the phone makes a new one.
-  The code and all paired computers are forgotten when the server stops; **New code**
-  on the phone disconnects every computer at once.
+* Nothing can be read without the code. The code changes every 5 minutes; a connected
+  computer stays connected, a new or returning one needs the current code.
+* After 5 wrong codes a new code is made and new connections must wait (1, 2, 4 … up to
+  30 minutes). The phone shows how many wrong codes were typed; **New code** on the phone
+  lifts the wait.
+* Requests through another host name (DNS rebinding) or from another web page (Origin
+  check, JSON-only API) are refused. The page has a strict Content-Security-Policy and
+  shows every name and note as plain text.
 * The computer keeps nothing: the page holds the data only while it is open.
-* The connection is plain HTTP inside your home network, so use it on your own WiFi,
-  not on public WiFi.
+* The connection is plain HTTP inside your network, so use it on your own WiFi, not on
+  public WiFi.
+
+## App lock
+
+**⋯ → Settings → App lock**: a 4–8 digit password asked when the app opens, and again after
+it was in the background for over a minute. It can also be opened with the fingerprint /
+face or the phone's own screen lock. Only a salted, many-round SHA-256 hash of the password
+is stored. Wrong passwords make you wait (30 s, then longer), even if the app is restarted.
+Changing or turning off the lock asks for the current password first.
 
 ## Google Drive backup: one-time Google Cloud setup
 
@@ -154,6 +182,7 @@ data, plus sample PDFs, into `tool/screens/`.
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
 | `l10n/` | Language (English/Bangla) and Bangla digits |
 | `settings/` | Settings screen |
+| `security/` | App lock: password hash and wait (`app_lock.dart`), lock screen (`lock_screen.dart`), settings card. Fingerprint / phone lock is in `MainActivity.kt` |
 | `pc_access/` | "Use from PC": the small local web server (`pc_server.dart`) and its phone screen (`pc_screen.dart`). The web page itself is `assets/web/index.html` (plain HTML/CSS/JS, no outside files) |
 | `report/` | PDF report: options screen, page drawing, a small PDF writer |
 | `utils/` | Money format (28,60,785), small calculator, dates |

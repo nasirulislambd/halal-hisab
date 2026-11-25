@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,45 +19,42 @@ class PcScreen extends StatefulWidget {
 }
 
 class _PcScreenState extends State<PcScreen> {
-  static const _screen = MethodChannel('halal_hisab/screen');
   PcServer? _server;
   bool _busy = false;
+  Timer? _tick; // redraws the code's countdown
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_server != null) return;
     _server = PcServer.of(AppScope.read(context))..addListener(_changed);
-    _keepScreenOn(_server!.running);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _server!.running) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _tick?.cancel();
     _server?.removeListener(_changed);
-    _keepScreenOn(false);
     super.dispose();
   }
 
   void _changed() {
-    if (!mounted) return;
-    _keepScreenOn(_server!.running);
-    setState(() {});
-  }
-
-  /// While the server runs and this screen is open, the phone screen stays on,
-  /// so Android does not put the app to sleep in the middle of PC work.
-  void _keepScreenOn(bool on) {
-    _screen.invokeMethod('keepOn', {'on': on}).catchError((_) => null);
+    if (mounted) setState(() {});
   }
 
   Future<void> _toggle(bool on) async {
     setState(() => _busy = true);
-    if (on) {
-      await _server!.start();
-    } else {
-      await _server!.stop();
-    }
+    await _server!.setEnabled(on);
     if (mounted) setState(() => _busy = false);
+  }
+
+  String _countdown() {
+    final left = _server!.codeExpiresAt.difference(DateTime.now());
+    final secs = left.inSeconds.clamp(0, 3600);
+    final m = secs ~/ 60, sec = (secs % 60).toString().padLeft(2, '0');
+    return tr('নতুন কোড ${nd('$m:$sec')} পরে', 'New code in $m:$sec');
   }
 
   @override
@@ -76,16 +75,17 @@ class _PcScreenState extends State<PcScreen> {
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
               ),
               subtitle: Text(
-                s.running
-                    ? tr('চালু আছে। একই WiFi-তে থাকা কম্পিউটার থেকে খুলুন।', 'On. Open it from a computer on the same WiFi.')
+                s.enabled
+                    ? tr('চালু। অ্যাপ খোলা থাকলে একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে।',
+                        'On. While the app is open, a computer on the same WiFi can connect with the code.')
                     : tr('বন্ধ। চালু করলে একই WiFi-র কম্পিউটারের ব্রাউজারে হিসাব দেখা ও লেখা যাবে।',
                         'Off. Turn on to see and add entries in a browser on a computer on the same WiFi.'),
               ),
-              value: s.running,
+              value: s.enabled,
               onChanged: _busy ? null : _toggle,
             ),
           ),
-          if (!s.running && s.error != null) ...[
+          if (s.enabled && !s.running && s.error != null) ...[
             const SizedBox(height: 12),
             _notice(
               context,
@@ -152,7 +152,28 @@ class _PcScreenState extends State<PcScreen> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
+                  Text(_countdown(), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  if (s.wrongCodeCount > 0) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded, size: 20, color: AppColors.negative(context)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.pairingBlockedFor != null
+                                ? tr('${nd(s.wrongCodeCount)} বার ভুল কোড দেওয়া হয়েছে, তাই নতুন সংযোগ কিছুক্ষণ বন্ধ। আপনি নিজে হলে "নতুন কোড" চাপুন।',
+                                    'A wrong code was typed ${s.wrongCodeCount} times, so new connections are paused. If it was you, press "New code".')
+                                : tr('${nd(s.wrongCodeCount)} বার ভুল কোড দেওয়া হয়েছে।', 'A wrong code was typed ${s.wrongCodeCount} times.'),
+                            style: TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Icon(
@@ -170,9 +191,9 @@ class _PcScreenState extends State<PcScreen> {
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: s.resetCode,
-                        icon: const Icon(Icons.refresh_rounded, size: 20),
-                        label: Text(tr('নতুন কোড', 'New code')),
+                        onPressed: s.disconnectAll,
+                        icon: Icon(s.pairedCount > 0 ? Icons.link_off_rounded : Icons.refresh_rounded, size: 20),
+                        label: Text(s.pairedCount > 0 ? tr('সব বিচ্ছিন্ন', 'Disconnect all') : tr('নতুন কোড', 'New code')),
                       ),
                     ],
                   ),
@@ -197,8 +218,14 @@ class _PcScreenState extends State<PcScreen> {
                 _step(
                   context,
                   4,
-                  tr('কাজের সময় এই স্ক্রিন খোলা রাখুন। কাজ শেষে সুইচ বন্ধ করুন।',
-                      'Keep this screen open while you work. Turn the switch off when you are done.'),
+                  tr('যুক্ত হওয়ার পর অ্যাপ বন্ধ করলেও পিসিতে কাজ চলবে (ফোনে একটা নোটিফিকেশন থাকবে)।',
+                      'Once connected, you can close the app; the PC keeps working (a notification shows on the phone).'),
+                ),
+                _step(
+                  context,
+                  5,
+                  tr('কাজ শেষে পিসির পেজে বা নোটিফিকেশনে "সংযোগ বন্ধ" চাপুন। তখন ব্যাকগ্রাউন্ডে কিছুই চলবে না।',
+                      'When done, press Disconnect on the PC page or in the notification. Then nothing runs in the background.'),
                 ),
               ],
             ),
@@ -208,8 +235,8 @@ class _PcScreenState extends State<PcScreen> {
             context,
             Icons.lock_outline_rounded,
             tr(
-              'সব হিসাব ফোনেই থাকে, কম্পিউটারে কিছু জমা থাকে না। শুধু আপনার বাসার WiFi-র ভেতরে কাজ করে, ইন্টারনেটে কখনো যায় না। সুইচ বন্ধ করলে, অ্যাপ বন্ধ করলে বা ৩০ মিনিট ব্যবহার না হলে নিজে থেকে বন্ধ হয়ে যায়।',
-              'All data stays on the phone; nothing is saved on the computer. It works only inside your own WiFi and never goes to the internet. It stops when you turn it off, close the app, or after 30 minutes without use.',
+              'সব হিসাব ফোনেই থাকে, কম্পিউটারে কিছু জমা থাকে না। শুধু একই WiFi-র ভেতরে কাজ করে, ইন্টারনেটে কখনো যায় না। কোড প্রতি ৫ মিনিটে বদলায়; যুক্ত কম্পিউটার যুক্তই থাকে, নতুন করে যুক্ত হতে নতুন কোড লাগে। কোনো কম্পিউটার যুক্ত না থাকলে আর অ্যাপ বন্ধ থাকলে ব্যাকগ্রাউন্ডে কিছুই চলে না। পিসি ১০ মিনিট সাড়া না দিলে নিজে থেকে বিচ্ছিন্ন হয়।',
+              'All data stays on the phone; nothing is saved on the computer. It works only inside the same WiFi and never goes to the internet. The code changes every 5 minutes; a connected computer stays connected, connecting again needs the new code. When no computer is connected and the app is closed, nothing runs in the background. A computer that is silent for 10 minutes is disconnected.',
             ),
           ),
         ],

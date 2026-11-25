@@ -3,8 +3,9 @@
 library;
 
 import 'dart:convert';
-import 'dart:io' show ZLibDecoder;
 import 'dart:typed_data';
+
+import 'safe_inflate.dart';
 
 class XlsxReader {
   XlsxReader(this.bytes);
@@ -58,7 +59,7 @@ class XlsxReader {
     final data = Uint8List.sublistView(bytes, start, start + comp);
     final raw = switch (method) {
       0 => data,
-      8 => Uint8List.fromList(ZLibDecoder(raw: true).convert(data)),
+      8 => inflateCapped(data, raw: true),
       _ => throw const FormatException('zip method'),
     };
     return utf8.decode(raw, allowMalformed: true);

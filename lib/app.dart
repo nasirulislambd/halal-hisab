@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/lang.dart';
+import 'security/app_lock.dart';
+import 'security/lock_screen.dart';
 import 'screens/home_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
@@ -46,7 +48,8 @@ class HalalHisabApp extends StatelessWidget {
                 systemNavigationBarColor: Colors.transparent,
                 systemNavigationBarContrastEnforced: false,
               ),
-              child: child!,
+              // The app lock covers every page, not only the first one.
+              child: LockGate(lock: AppLock.of(state.db), child: child!),
             );
           },
           home: home ?? AppIntro(playOpening: intro, child: const HomeScreen()),

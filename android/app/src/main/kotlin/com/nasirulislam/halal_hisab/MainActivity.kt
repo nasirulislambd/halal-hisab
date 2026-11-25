@@ -1,25 +1,47 @@
 package com.nasirulislam.halal_hisab
 
+import android.Manifest
+import android.annotation.TargetApi
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
-import android.view.WindowManager
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Google Drive sign-in for the backup feature.
+ * The app's only screen. Besides the Flutter UI it handles:
  *
- * Uses Google Identity Services to get a short-lived access token for the
- * "drive.file" scope (the app can only see files it created itself). The Dart
- * side uploads the backup with that token. Nothing here runs unless the user
- * has turned on Google Drive backup.
+ * * Google Drive sign-in for the backup feature (Google Identity Services, "drive.file"
+ *   scope: the app can only see files it created itself).
+ * * App lock: unlocking with the fingerprint / face or the phone's own screen lock.
+ * * "Use from PC": starting and stopping [PcService], which keeps the app running while
+ *   the PC connection is on, even after this screen is closed.
+ *
+ * The Flutter engine is kept in [FlutterEngineCache] and is not destroyed with this
+ * screen, so the small PC server inside it keeps running after the app is closed (while
+ * [PcService] keeps the process alive).
  */
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
+    private var unlockPending: MethodChannel.Result? = null
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine {
+        val cache = FlutterEngineCache.getInstance()
+        return cache.get(ENGINE_ID) ?: FlutterEngine(context.applicationContext).also { cache.put(ENGINE_ID, it) }
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,19 +51,91 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        // "Use from PC": keep the screen on while the server runs and its screen is open.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method == "keepOn") {
-                if (call.argument<Boolean>("on") == true) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-                result.success(null)
-            } else {
-                result.notImplemented()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOCK_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canUnlock" -> result.success(keyguard().isDeviceSecure)
+                "unlock" -> unlock(call.argument<String>("title") ?: "", call.argument<String>("cancel") ?: "Cancel", result)
+                else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PcService.CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    askNotificationPermission()
+                    PcService.start(applicationContext, call.argument<String>("text") ?: "", call.argument<String>("action") ?: "Disconnect")
+                    result.success(null)
+                }
+                "stop" -> {
+                    PcService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Android 13+: the "Use from PC is on" notification needs this permission. */
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4713)
+        }
+    }
+
+    private fun keyguard() = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+
+    /** Fingerprint / face, or the phone's PIN / pattern / password. */
+    private fun unlock(title: String, cancel: String, result: MethodChannel.Result) {
+        if (!keyguard().isDeviceSecure) {
+            result.success("unavailable")
+            return
+        }
+        if (unlockPending != null) {
+            result.success("busy")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val prompt = BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setAllowedAuthenticators(
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                .build()
+            runPrompt(prompt, result)
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            @Suppress("DEPRECATION")
+            val prompt = BiometricPrompt.Builder(this).setTitle(title).setDeviceCredentialAllowed(true).build()
+            runPrompt(prompt, result)
+        } else {
+            // Older phones: the phone's own lock screen check.
+            @Suppress("DEPRECATION")
+            val intent = keyguard().createConfirmDeviceCredentialIntent(title, null)
+            if (intent == null) {
+                result.success("unavailable")
+                return
+            }
+            unlockPending = result
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, UNLOCK_CODE)
+        }
+    }
+
+    @TargetApi(29)
+    private fun runPrompt(prompt: BiometricPrompt, result: MethodChannel.Result) {
+        unlockPending = result
+        prompt.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) = finishUnlock("ok")
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = finishUnlock("canceled")
+        })
+    }
+
+    private fun finishUnlock(status: String) {
+        val r = unlockPending ?: return
+        unlockPending = null
+        r.success(status)
     }
 
     private fun authorize(interactive: Boolean, result: MethodChannel.Result) {
@@ -81,6 +175,10 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == UNLOCK_CODE) {
+            finishUnlock(if (resultCode == Activity.RESULT_OK) "ok" else "canceled")
+            return
+        }
         if (requestCode != REQUEST_CODE) return
         val result = pending ?: return
         pending = null
@@ -117,7 +215,9 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "halal_hisab/google_drive"
-        private const val SCREEN_CHANNEL = "halal_hisab/screen"
+        private const val LOCK_CHANNEL = "halal_hisab/lock"
+        private const val UNLOCK_CODE = 4712
+        const val ENGINE_ID = "main"
         private const val REQUEST_CODE = 4711
         private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
     }

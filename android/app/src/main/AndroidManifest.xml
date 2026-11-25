@@ -5,6 +5,16 @@
          turned that switch on (Backup & restore screen). Nothing else goes online. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- "Use from PC": while a computer is connected (and only then) a small notification
+         keeps the app running in the background, with Wi-Fi kept awake. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- App lock: unlock with fingerprint / face. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- allowBackup=false: Android's own cloud backup never copies the database.
          Backups happen only through the app's "Backup & restore" screen. -->
     <application
@@ -37,6 +47,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".PcService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Serves the user's own entries to their own computer on the same Wi-Fi while it is connected (Use from PC)." />
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
