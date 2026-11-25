@@ -1,6 +1,7 @@
 package com.nasirulislam.halal_hisab
 
 import android.content.Intent
+import android.view.WindowManager
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
@@ -26,6 +27,19 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "authorize" -> authorize(call.argument<Boolean>("interactive") ?: false, result)
                 else -> result.notImplemented()
+            }
+        }
+        // "Use from PC": keep the screen on while the server runs and its screen is open.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "keepOn") {
+                if (call.argument<Boolean>("on") == true) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                result.success(null)
+            } else {
+                result.notImplemented()
             }
         }
     }
@@ -103,6 +117,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "halal_hisab/google_drive"
+        private const val SCREEN_CHANNEL = "halal_hisab/screen"
         private const val REQUEST_CODE = 4711
         private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
     }

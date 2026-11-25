@@ -2,7 +2,7 @@ name: halal_hisab
 description: "Halal Hisab - a private, ad-free personal income and expense tracker"
 publish_to: 'none'
 
-version: 0.3.2+1
+version: 0.4.0+1
 
 environment:
   sdk: ^3.9.0
@@ -32,6 +32,8 @@ flutter:
   # The logo (app icon in the header and the opening / closing animation).
   assets:
     - assets/brand/
+    # The page a computer's browser gets from "Use from PC".
+    - assets/web/
 
   # Fonts are bundled in the app (no download needed).
   # Inter = English and digits, Hind Siliguri = Bangla, Montserrat = the app name.

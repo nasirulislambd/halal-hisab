@@ -8,6 +8,7 @@ import '../filters/filter_sheet.dart';
 import '../filters/period_bar.dart';
 import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
+import '../pc_access/pc_screen.dart';
 import '../report/report_screen.dart';
 import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
@@ -128,6 +129,7 @@ class _Header extends StatelessWidget {
         item('cat', Icons.category_outlined, tr('ক্যাটাগরি', 'Categories')),
         item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
+        item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
       ],
     );
@@ -136,6 +138,7 @@ class _Header extends StatelessWidget {
       'cat' => const CategoriesScreen(),
       'pdf' => const ReportScreen(),
       'backup' => const BackupScreen(),
+      'pc' => const PcScreen(),
       _ => const SettingsScreen(),
     };
     Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));

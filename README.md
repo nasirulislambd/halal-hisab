@@ -29,6 +29,8 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
+* **Use from PC**: see, add, edit and delete entries from a computer's browser on the same
+  WiFi (see below).
 * English and Bangla (with Bangla or English digits), light and dark theme.
 * The Halal Hisab logo as the app icon (adaptive, with a themed icon on Android 13+), and a
   short logo animation when the app opens.
@@ -36,13 +38,38 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 ## Privacy and security
 
 * The app uses the internet **only** for Google Drive backup, and only while that switch
-  is on (Backup & restore screen). There are no ads, analytics or servers of ours.
+  is on (Backup & restore screen). "Use from PC" works only inside the local WiFi. There are no ads, analytics or servers of ours.
 * Drive access uses the `drive.file` scope: the app can only see the files it created
   (the "Halal Hisab Backup" folder), nothing else in your Drive.
 * Every GitHub build lists the APK's permissions and fails if anything other than
   INTERNET / ACCESS_NETWORK_STATE shows up.
 * `allowBackup=false`: Android's own cloud backup and phone-to-phone transfer never copy
   the database. Use Drive backup or a JSON backup file to move to a new phone.
+
+## Use from PC (same WiFi)
+
+1. Put the phone and the computer on the same WiFi (or connect the computer to the phone's hotspot).
+2. In the app: **⋯ → Use from PC**, turn the switch on. The screen shows an address such as
+   `192.168.1.7:8080` and a 4-digit code.
+3. Type the address in the computer's browser (Chrome / Edge), then the code.
+
+The page shows the balance, the donut chart, the period chips and the filter, and lets you
+add, edit and delete entries (tick entries, then **Delete**) and manage categories. Every
+change is saved straight into the phone's database; changes made on the phone appear on the
+page within a few seconds.
+
+How it stays private:
+
+* The server runs inside the app only while the switch is on. It stops when you turn it
+  off, when the app closes, or after 30 minutes without use.
+* It answers only devices on the local network (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
+  Nothing goes to the internet and there is no hosting or cloud.
+* Nothing can be read without the code. After 5 wrong codes the phone makes a new one.
+  The code and all paired computers are forgotten when the server stops; **New code**
+  on the phone disconnects every computer at once.
+* The computer keeps nothing: the page holds the data only while it is open.
+* The connection is plain HTTP inside your home network, so use it on your own WiFi,
+  not on public WiFi.
 
 ## Google Drive backup: one-time Google Cloud setup
 
@@ -127,11 +154,14 @@ data, plus sample PDFs, into `tool/screens/`.
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
 | `l10n/` | Language (English/Bangla) and Bangla digits |
 | `settings/` | Settings screen |
+| `pc_access/` | "Use from PC": the small local web server (`pc_server.dart`) and its phone screen (`pc_screen.dart`). The web page itself is `assets/web/index.html` (plain HTML/CSS/JS, no outside files) |
 | `report/` | PDF report: options screen, page drawing, a small PDF writer |
 | `utils/` | Money format (28,60,785), small calculator, dates |
 
 `test/` has tests for money formatting, the calculator, periods, the importers (with small
-synthetic CSV / Excel / PDF files in `test/fixtures/`) and the Drive client.
+synthetic CSV / Excel / PDF files in `test/fixtures/`), the Drive client and the "Use from PC"
+server. `flutter test tool/pc_demo_test.dart` runs that server on this computer with demo data
+(http://127.0.0.1:8080, code printed) to try the page in a browser.
 
 ## How data is stored
 

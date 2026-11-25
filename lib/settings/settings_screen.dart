@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-const appVersion = '0.3.1';
+const appVersion = '0.4.0';
 
 /// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {
@@ -79,6 +79,15 @@ class SettingsScreen extends StatelessWidget {
                   tr(
                     'Google Drive ব্যাকআপ চালু করলে তবেই অ্যাপ ইন্টারনেটে যায়, শুধু আপনার নিজের Drive-এ। বিজ্ঞাপন বা ট্র্যাকিং নেই।',
                     'The app goes online only when Google Drive backup is on, and only to your own Drive. No ads or tracking.',
+                  ),
+                ),
+                _point(
+                  context,
+                  Icons.computer_rounded,
+                  tr('পিসি থেকে ব্যবহার শুধু বাসার WiFi-তে', 'Use from PC stays on your WiFi'),
+                  tr(
+                    'চালু করলে শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে।',
+                    'When on, only a computer on the same WiFi can connect, with the code. Data stays on the phone.',
                   ),
                 ),
                 _point(
