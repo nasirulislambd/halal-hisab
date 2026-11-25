@@ -60,7 +60,23 @@ Future<AppState> _demoState() async {
   final db = await AppDatabase.open();
   final state = AppState(db);
   await state.load();
-  final cats = {for (final c in state.categories) c.name: c.id!};
+  // The app starts without categories; the demo makes its own.
+  final cats = <String, int>{};
+  for (final n in [
+    'Fiverr',
+    'Extra income',
+    'House rent',
+    'Bajar',
+    'Family expense',
+    'Wifi',
+    'Mother',
+    'Travel',
+    'Donate',
+    'Pocket money',
+    'Study',
+  ]) {
+    cats[n] = (await state.addCategory(n)).id!;
+  }
   final rnd = Random(7);
   final now = DateTime.now();
   Future<void> add(TxType t, String cat, int taka, int daysAgo, int hour, String note) => state.addTxn(
@@ -124,12 +140,11 @@ void main() {
     await _precache(tester);
   }
 
-  testWidgets('opening and closing animation', (tester) async {
+  testWidgets('opening animation', (tester) async {
     Lang.language = AppLanguage.en;
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
     await tester.runAsync(() async => state = await _demoState());
     await tester.pumpWidget(HalalHisabApp(state: state));
     await _precache(tester);
@@ -138,16 +153,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 950));
     await _shot(tester, '0b_opening', settle: false);
     await tester.pumpAndSettle();
-    await _precache(tester);
-    await tester.state<NavigatorState>(find.byType(Navigator).first).maybePop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await _shot(tester, '0c_closing', settle: false);
-    await tester.pumpAndSettle(
-      const Duration(milliseconds: 100),
-      EnginePhase.sendSemanticsUpdate,
-      const Duration(seconds: 3),
-    );
   });
 
   testWidgets('overview bn light', (tester) async {

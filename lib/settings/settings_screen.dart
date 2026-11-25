@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-const appVersion = '0.3.0';
+const appVersion = '0.3.1';
 
 /// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {

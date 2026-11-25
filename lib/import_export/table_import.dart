@@ -205,7 +205,7 @@ bool _looksLikeHeader(List<List<String>> rows) {
 
 // ------------------------------------------------------------------ mapping
 
-enum ImportField { date, time, amount, income, expense, type, category, note }
+enum ImportField { date, time, amount, income, expense, type, category, title, note }
 
 enum DateOrder { auto, dmy, mdy, ymd }
 
@@ -302,6 +302,20 @@ const _headerNames = <ImportField, List<String>>{
     'sub category',
     'subcategory',
     'account head',
+  ],
+  ImportField.title: [
+    'title',
+    'শিরোনাম',
+    'বিষয়',
+    'subject',
+    'item',
+    'items',
+    'purpose',
+    'name',
+    'নাম',
+    'reference',
+    'ref',
+    'product',
   ],
   ImportField.note: [
     'note',
@@ -634,6 +648,7 @@ MappedRows applyMapping(RawTable t, ColumnMapping m) {
   final iOut = m.col(ImportField.expense);
   final iType = m.col(ImportField.type);
   final iCat = m.col(ImportField.category);
+  final iTitle = m.col(ImportField.title);
   final iNote = m.col(ImportField.note);
   final order = iDate < 0
       ? DateOrder.dmy
@@ -660,7 +675,7 @@ MappedRows applyMapping(RawTable t, ColumnMapping m) {
   final errors = <String>[];
   final pending = <_Draft>[]; // wrapped lines of text (PDF) waiting for their transaction
   var ignored = 0;
-  final textCols = {iCat, iNote, if (typeIsCategory) iType}..remove(-1);
+  final textCols = {iCat, iTitle, iNote, if (typeIsCategory) iType}..remove(-1);
   final catCol = iCat >= 0 ? iCat : (typeIsCategory ? iType : -1);
 
   for (var r = m.hasHeader ? 1 : 0; r < t.rows.length; r++) {
@@ -685,6 +700,7 @@ MappedRows applyMapping(RawTable t, ColumnMapping m) {
         pending.add(
           _Draft(r)
             ..cat = catCol >= 0 ? t.cell(r, catCol) : ''
+            ..title = iTitle >= 0 ? t.cell(r, iTitle) : ''
             ..note = iNote >= 0 ? t.cell(r, iNote) : '',
         );
       } else {
@@ -729,6 +745,7 @@ MappedRows applyMapping(RawTable t, ColumnMapping m) {
           ..amount = amount
           ..dateTime = dt
           ..cat = catCol >= 0 ? t.cell(r, catCol) : ''
+          ..title = iTitle >= 0 ? t.cell(r, iTitle) : ''
           ..note = iNote >= 0 ? t.cell(r, iNote) : '',
       );
     } catch (_) {
@@ -748,7 +765,8 @@ MappedRows applyMapping(RawTable t, ColumnMapping m) {
           final c = d.cat.isEmpty ? m.defaultCategory : d.cat;
           return m.categoryMap[c.toLowerCase()] ?? c;
         }(),
-        note: d.note,
+        // The app has one text field per entry: a title column goes in front of the note.
+        note: [d.title, d.note].where((x) => x.isNotEmpty).join(' - '),
       ),
   ];
   return MappedRows(ImportBundle(rows: rows, errors: errors), ignored);
@@ -761,6 +779,7 @@ class _Draft {
   int amount = 0;
   DateTime dateTime = DateTime(2000);
   String cat = '';
+  String title = '';
   String note = '';
 }
 
@@ -804,9 +823,11 @@ int _attachWrapped(List<(int, double, double)> pos, List<_Draft> drafts, List<_D
       final d = b[k].$1, w = b[i].$1;
       if (k < i) {
         d.cat = [d.cat, w.cat].where((x) => x.isNotEmpty).join(' ');
+        d.title = [d.title, w.title].where((x) => x.isNotEmpty).join(' ');
         d.note = [d.note, w.note].where((x) => x.isNotEmpty).join(' ');
       } else {
         d.cat = [w.cat, d.cat].where((x) => x.isNotEmpty).join(' ');
+        d.title = [w.title, d.title].where((x) => x.isNotEmpty).join(' ');
         d.note = [w.note, d.note].where((x) => x.isNotEmpty).join(' ');
       }
     }

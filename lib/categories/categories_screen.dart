@@ -55,23 +55,37 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
               children: [
-                SoftCard(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < list.length; i++) ...[
-                        if (i > 0) const Divider(indent: 70, endIndent: 16),
-                        ListTile(
-                          contentPadding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
-                          leading: CategoryAvatar(category: list[i]),
-                          title: Text(list[i].name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(txnCount(state.usage[list[i].id] ?? 0)),
-                          trailing: const Icon(Icons.more_horiz_rounded),
-                          onTap: () => _actions(list[i], state.usage[list[i].id] ?? 0),
+                if (state.categories.isEmpty)
+                  SoftCard(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Text(
+                        tr(
+                          'এখনো কোনো ক্যাটাগরি নেই। "নতুন ক্যাটাগরি" চেপে নিজের মতো তৈরি করুন, অথবা লেনদেন যোগ করার সময় "নতুন" চাপুন। ফাইল থেকে ইমপোর্ট করলে ফাইলের ক্যাটাগরিগুলো নিজে থেকেই তৈরি হবে।',
+                          'No categories yet. Tap "New category" to make your own, or "New" while adding an entry. Importing a file creates its categories for you.',
                         ),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.4),
+                      ),
+                    ),
+                  )
+                else
+                  SoftCard(
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < list.length; i++) ...[
+                          if (i > 0) const Divider(indent: 70, endIndent: 16),
+                          ListTile(
+                            contentPadding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
+                            leading: CategoryAvatar(category: list[i]),
+                            title: Text(list[i].name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text(txnCount(state.usage[list[i].id] ?? 0)),
+                            trailing: const Icon(Icons.more_horiz_rounded),
+                            onTap: () => _actions(list[i], state.usage[list[i].id] ?? 0),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),

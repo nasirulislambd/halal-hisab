@@ -31,7 +31,7 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
   and bank statements, with column matching, category matching and a preview.
 * English and Bangla (with Bangla or English digits), light and dark theme.
 * The Halal Hisab logo as the app icon (adaptive, with a themed icon on Android 13+), and a
-  short logo animation when the app opens and when it is closed with the back button.
+  short logo animation when the app opens.
 
 ## Privacy and security
 
@@ -76,7 +76,9 @@ The last 10 backups are kept in Drive.
   them. Dates like `31/12/2024`, `12/31/2024`, `2024-12-31`, `31 Dec 2024`, Excel dates
   and Bangla digits are understood. Amounts like `-1,500.00`, `৳ 1,500`, `(250)`,
   `1,234 Dr` too.
-* Categories that the app does not have yet can be matched to an existing one.
+* Categories that the app does not have yet are created automatically (same icon and colour
+  style as your own), or can be matched to an existing one.
+* A **Title** column (title, item, subject, purpose...) is added in front of the note.
 * PDF: the text of each page is read with its position and rebuilt into a table. Notes
   that wrap onto a second line are joined back. Scanned (picture) PDFs and password
   protected PDFs cannot be read.
@@ -109,7 +111,7 @@ data, plus sample PDFs, into `tool/screens/`.
 |---|---|
 | `main.dart`, `app.dart` | App start, theme and language, automatic backup check |
 | `theme/` | Brand colours (green, lime, yellow, black and white; `app_colors.dart`) and light/dark themes (`app_theme.dart`). Fonts in `assets/fonts/` (Inter + Hind Siliguri, Montserrat for the app name). Logo in `assets/brand/` |
-| `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`), including the starting categories |
+| `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`). The app starts with no categories; everyone makes their own |
 | `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
 | `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
 | `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |

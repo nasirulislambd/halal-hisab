@@ -63,6 +63,7 @@ class _ImportMappingScreenState extends State<ImportMappingScreen> {
     ImportField.expense => tr('খরচের কলাম', 'Expense column'),
     ImportField.type => tr('ধরন (আয়/খরচ)', 'Type (income/expense)'),
     ImportField.category => tr('ক্যাটাগরি', 'Category'),
+    ImportField.title => tr('শিরোনাম (নোটের শুরুতে)', 'Title (added to the note)'),
     ImportField.note => tr('নোট / বিবরণ', 'Note / description'),
   };
 

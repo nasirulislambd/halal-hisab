@@ -197,6 +197,20 @@ void main() {
     expect(b.rows.map((r) => r.category), ['Bajar', 'Others']);
   });
 
+  test('a title column goes in front of the note, categories come from the file', () {
+    final t = readTable(
+      'b.csv',
+      _text('Date,Title,Category,Note,Amount\n01/01/2024,Rice,Bazar,5 kg,-450\n02/01/2024,Salary,Job,,30000\n'),
+    );
+    final m = guessMapping(t);
+    expect(m.col(ImportField.title), 1);
+    expect(m.col(ImportField.category), 2);
+    expect(m.col(ImportField.note), 3);
+    final b = applyMapping(t, m).bundle;
+    expect(b.rows.map((r) => r.note), ['Rice - 5 kg', 'Salary']);
+    expect(b.categoryNames, {'Bazar', 'Job'});
+  });
+
   test('unreadable files give a clear error', () {
     expect(() => readTable('x.pdf', _text('%PDF-1.4\n%%EOF')), throwsA(isA<TableReadException>()));
     expect(

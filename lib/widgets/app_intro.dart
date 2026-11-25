@@ -1,28 +1,22 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../l10n/lang.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
-/// Opening and closing animation around the home screen.
+/// Opening animation in front of the home screen.
 ///
 /// Opening: while the app starts, Android shows the logo on dark green
 /// (`android/app/src/main/res/drawable*/launch_background.xml` and the
 /// Android 12+ splash in `values-v31`). This widget starts from exactly that
 /// picture: the logo lifts a little, a ring spreads out, the app name slides in
 /// below it, then everything fades into the home screen. Tap to skip.
-///
-/// Closing: the back button on the home screen plays it in reverse (the home
-/// screen shrinks under the green cover, the logo and name fade) and then
-/// closes the app.
+/// (There is no closing animation: the back button closes the app as usual.)
 class AppIntro extends StatefulWidget {
   const AppIntro({super.key, required this.child, this.playOpening = true});
   final Widget child;
 
-  /// false: start straight on the home screen (the closing animation still works).
+  /// false: start straight on the home screen.
   final bool playOpening;
 
   static const logoAsset = 'assets/brand/logo_mark.png';
@@ -34,12 +28,9 @@ class AppIntro extends StatefulWidget {
   State<AppIntro> createState() => _AppIntroState();
 }
 
-class _AppIntroState extends State<AppIntro> with TickerProviderStateMixin {
+class _AppIntroState extends State<AppIntro> with SingleTickerProviderStateMixin {
   late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
-  late final _close = AnimationController(vsync: this, duration: const Duration(milliseconds: 850));
   bool _started = false;
-  bool _closing = false;
-  Timer? _reset;
 
   @override
   void initState() {
@@ -66,7 +57,7 @@ class _AppIntroState extends State<AppIntro> with TickerProviderStateMixin {
       if (released) return;
       released = true;
       binding.allowFirstFrame();
-      if (mounted && !_closing) _open.forward();
+      if (mounted) _open.forward();
     }
 
     precacheImage(const AssetImage(AppIntro.logoAsset), context, onError: (_, _) => go()).whenComplete(go);
@@ -76,68 +67,40 @@ class _AppIntroState extends State<AppIntro> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _reset?.cancel();
     _open.dispose();
-    _close.dispose();
     super.dispose();
   }
 
   void _skip() {
-    if (_closing) return;
     if (_open.value < 0.78) _open.value = 0.78;
     if (!_open.isAnimating) _open.forward();
   }
 
-  Future<void> _closeApp() async {
-    if (_closing) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      await SystemNavigator.pop();
-      return;
-    }
-    _open.stop();
-    _open.value = 1;
-    setState(() => _closing = true);
-    await _close.forward(from: 0);
-    await SystemNavigator.pop();
-    // If Android keeps the app in memory, show the home screen when it comes back.
-    if (!mounted) return;
-    _reset = Timer(const Duration(seconds: 1), () {
-      _close.value = 0;
-      setState(() => _closing = false);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closeApp();
-      },
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_open, _close]),
-        child: widget.child,
-        builder: (context, home) {
-          final f = _closing ? _Frame.closing(_close.value) : _Frame.opening(_open.value);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              f.homeScale == 1 ? home! : Transform.scale(scale: f.homeScale, child: home),
-              if (f.cover > 0)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _skip,
-                    child: Opacity(
-                      opacity: f.cover,
-                      child: Transform.scale(scale: f.coverScale, child: _SplashPicture(f)),
-                    ),
+    return AnimatedBuilder(
+      animation: _open,
+      child: widget.child,
+      builder: (context, home) {
+        final f = _Frame.opening(_open.value);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            f.homeScale == 1 ? home! : Transform.scale(scale: f.homeScale, child: home),
+            if (f.cover > 0)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _skip,
+                  child: Opacity(
+                    opacity: f.cover,
+                    child: Transform.scale(scale: f.coverScale, child: _SplashPicture(f)),
                   ),
                 ),
-            ],
-          );
-        },
-      ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -150,7 +113,6 @@ class _Frame {
     this.homeScale = 1,
     this.logoScale = 1,
     this.logoLift = 0,
-    this.logoOpacity = 1,
     this.text = 0,
     this.ring = 0,
   });
@@ -161,7 +123,6 @@ class _Frame {
   final double homeScale;
   final double logoScale;
   final double logoLift;
-  final double logoOpacity;
 
   /// 0 = name hidden, 1 = name in place.
   final double text;
@@ -185,20 +146,6 @@ class _Frame {
       logoLift: _endLift * lift,
       text: Curves.easeOutCubic.transform(_part(t, 0.28, 0.62)),
       ring: _part(t, 0.12, 0.62),
-    );
-  }
-
-  factory _Frame.closing(double t) {
-    final inn = Curves.easeOutCubic.transform(_part(t, 0, 0.42));
-    final out = Curves.easeInCubic.transform(_part(t, 0.45, 1));
-    return _Frame(
-      cover: inn,
-      coverScale: 1.12 - 0.12 * inn,
-      homeScale: 1 - 0.06 * inn,
-      logoScale: _endScale - 0.22 * out,
-      logoLift: _endLift * (1 - out),
-      logoOpacity: 1 - out,
-      text: 1 - out,
     );
   }
 }
@@ -230,16 +177,13 @@ class _SplashPicture extends StatelessWidget {
             ),
           Transform.translate(
             offset: Offset(0, -f.logoLift),
-            child: Opacity(
-              opacity: f.logoOpacity,
-              child: Transform.scale(
-                scale: f.logoScale,
-                child: Image.asset(
-                  AppIntro.logoAsset,
-                  height: AppIntro.logoHeight,
-                  filterQuality: FilterQuality.medium,
-                  gaplessPlayback: true,
-                ),
+            child: Transform.scale(
+              scale: f.logoScale,
+              child: Image.asset(
+                AppIntro.logoAsset,
+                height: AppIntro.logoHeight,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
               ),
             ),
           ),

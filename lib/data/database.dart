@@ -10,7 +10,7 @@ class AppDatabase {
   AppDatabase._(this.db);
   final Database db;
 
-  static const _version = 2;
+  static const _version = 3;
 
   static Future<AppDatabase> open() async {
     final dir = await getDatabasesPath();
@@ -45,36 +45,7 @@ class AppDatabase {
     await db.execute('CREATE INDEX idx_tx_date ON transactions(date_time)');
     await db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)');
 
-    // Starting categories (the most used ones in the old app). Any number can be added later.
-    const seed = [
-      'Bajar',
-      'Pocket money',
-      'Wife',
-      'Family expense',
-      'House rent',
-      'Mother',
-      'Father',
-      'Brother',
-      'Donate',
-      'Study',
-      'Travel',
-      'Wifi',
-      'Savings for bike',
-      'Work Investment',
-      'Cashout & Bank fee',
-      'Lend',
-      'Extra income',
-      'Fiverr',
-    ];
-    final batch = db.batch();
-    for (var i = 0; i < seed.length; i++) {
-      batch.insert('categories', {
-        'name': seed[i],
-        'color': AppColors.categoryPalette[i % AppColors.categoryPalette.length].toARGB32(),
-        'archived': 0,
-      });
-    }
-    await batch.commit(noResult: true);
+    // No starting categories: everyone creates their own (or they come from an import).
   }
 
   static Future<void> _onUpgrade(Database db, int oldV, int newV) async {
@@ -89,7 +60,40 @@ class AppDatabase {
         );
       }
     }
+    if (oldV < 3) {
+      // The app no longer starts with ready-made categories. Remove the old ones
+      // that were never used; any category with entries stays as it is.
+      for (final name in _oldStartingCategories) {
+        await db.delete(
+          'categories',
+          where: 'name = ? AND id NOT IN (SELECT DISTINCT category_id FROM transactions)',
+          whereArgs: [name],
+        );
+      }
+    }
   }
+
+  /// The categories that versions before 0.3.1 created on first start.
+  static const _oldStartingCategories = [
+    'Bajar',
+    'Pocket money',
+    'Wife',
+    'Family expense',
+    'House rent',
+    'Mother',
+    'Father',
+    'Brother',
+    'Donate',
+    'Study',
+    'Travel',
+    'Wifi',
+    'Savings for bike',
+    'Work Investment',
+    'Cashout & Bank fee',
+    'Lend',
+    'Extra income',
+    'Fiverr',
+  ];
 
   // ---------- categories ----------
   Future<List<TxCategory>> categories() async =>

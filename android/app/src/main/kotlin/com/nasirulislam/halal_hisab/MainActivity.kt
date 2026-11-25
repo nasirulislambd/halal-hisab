@@ -70,13 +70,20 @@ class MainActivity : FlutterActivity() {
         if (requestCode != REQUEST_CODE) return
         val result = pending ?: return
         pending = null
-        if (resultCode != RESULT_OK || data == null) {
-            result.success(mapOf("status" to "canceled"))
+        // Read the answer even when Android reports "canceled": after an account is
+        // picked, a setup problem (for example error 10, the Android client is missing
+        // in Google Cloud) also comes back as RESULT_CANCELED, with the real reason inside.
+        if (data == null) {
+            result.success(mapOf("status" to "canceled", "message" to "no answer from Google (result $resultCode)"))
             return
         }
         try {
             val auth = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
-            result.success(mapOf("status" to "ok", "token" to auth.accessToken))
+            if (auth.accessToken != null) {
+                result.success(mapOf("status" to "ok", "token" to auth.accessToken))
+            } else {
+                result.success(mapOf("status" to "error", "message" to "Google gave no access token (result $resultCode)"))
+            }
         } catch (e: Exception) {
             result.success(failure(e))
         }
@@ -88,7 +95,7 @@ class MainActivity : FlutterActivity() {
         val status = when (code) {
             10 -> "not_configured"
             7 -> "offline"
-            16 -> "canceled"
+            16, 12501 -> "canceled"
             else -> "error"
         }
         return mapOf("status" to status, "code" to code, "message" to e.toString())

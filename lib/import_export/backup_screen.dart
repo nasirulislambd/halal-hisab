@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../backup/drive_backup.dart';
@@ -160,22 +161,8 @@ class _BackupScreenState extends State<BackupScreen> {
     if (on) {
       final (o, msg) = await d.enable();
       if (!mounted) return;
-      if (o == BackupOutcome.notConfigured) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(tr('Google সেটআপ বাকি', 'Google setup needed')),
-            content: Text(
-              tr(
-                'Drive-এ ব্যাকআপের জন্য Google Cloud-এ একবার "Halal Hisab" প্রজেক্ট ও Android client তৈরি করতে হয় '
-                    '(প্যাকেজ: com.nasirulislam.halal_hisab)। সেটা শেষ হলে এই সুইচ আবার চালু করুন।',
-                'Drive backup needs a one-time Google Cloud setup: a "Halal Hisab" project with an Android client '
-                    '(package: com.nasirulislam.halal_hisab). Turn this switch on again when that is done.',
-              ),
-            ),
-            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ঠিক আছে', 'OK')))],
-          ),
-        );
+      if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
+        await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: msg);
       } else {
         final t = _outcomeText(o, msg);
         if (t.isNotEmpty) _snack(t);
@@ -192,9 +179,89 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   });
 
+  static const _package = 'com.nasirulislam.halal_hisab';
+  static const _sha1 = '5B:43:57:EF:43:A8:B5:5C:0D:3F:19:C4:E4:41:88:2D:E8:41:AC:72';
+
+  /// Shown when Google did not give the Drive permission. Most often the one-time
+  /// Google Cloud setup (README) is missing or does not match this app.
+  Future<void> _googleSetupHelp({required bool notConfigured, String? detail}) {
+    Widget copyRow(BuildContext ctx, String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: Theme.of(ctx).textTheme.labelMedium),
+                SelectableText(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: tr('কপি', 'Copy'),
+            icon: const Icon(Icons.copy_rounded, size: 20),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: value));
+              _snack(tr('কপি হয়েছে', 'Copied'));
+            },
+          ),
+        ],
+      ),
+    );
+
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          notConfigured
+              ? tr('Google সেটআপ বাকি', 'Google setup needed')
+              : tr('Google অনুমতি দেয়নি', 'Google did not give permission'),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                notConfigured
+                    ? tr(
+                        'Google এই অ্যাপটি চিনতে পারছে না। Google Cloud-এ একবার "Halal Hisab" প্রজেক্টে Android client তৈরি করতে হবে, নিচের প্যাকেজ নাম ও SHA-1 দিয়ে।',
+                        'Google does not recognise this app yet. Create an Android client once in the "Halal Hisab" Google Cloud project, with the package name and SHA-1 below.',
+                      )
+                    : tr(
+                        'অ্যাকাউন্ট বেছে নেওয়ার পরও এটা দেখালে Google Cloud সেটআপ এখনো শেষ হয়নি বা মিলছে না। দেখে নিন: Google Drive API চালু আছে, Audience-এ "Publish app" করা, আর Android client-এ নিচের প্যাকেজ নাম ও SHA-1 হুবহু আছে।',
+                        'If you did choose an account, the Google Cloud setup is not finished or does not match. Check that the Google Drive API is enabled, the app is published (Audience → Publish app), and the Android client has exactly this package name and SHA-1.',
+                      ),
+              ),
+              copyRow(ctx, tr('প্যাকেজ নাম', 'Package name'), _package),
+              copyRow(ctx, 'SHA-1', _sha1),
+              if (detail != null && detail.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    '${tr('বিস্তারিত', 'Details')}: $detail',
+                    style: Theme.of(
+                      ctx,
+                    ).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('ঠিক আছে', 'OK')))],
+      ),
+    );
+  }
+
   Future<void> _backupNow() => _run(() async {
     final o = await drive.runIfDue(force: true, interactive: true);
-    if (mounted) _snack(_outcomeText(o, drive.settings.lastError));
+    if (!mounted) return;
+    if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
+      await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: drive.settings.lastError);
+    } else {
+      _snack(_outcomeText(o, drive.settings.lastError));
+    }
   });
 
   Future<void> _restoreFromDrive() async {
