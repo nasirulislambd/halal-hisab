@@ -60,7 +60,10 @@ class _FilterSheetState extends State<FilterSheet> {
     final state = AppScope.of(context);
     final text = Theme.of(context).textTheme;
     final q = catSearch.text.trim().toLowerCase();
-    final cats = state.categoriesByUsage().where((c) => q.isEmpty || c.name.toLowerCase().contains(q)).toList();
+    final cats = state
+        .categoriesByUsage()
+        .where((c) => q.isEmpty || state.categoryLabel(c).toLowerCase().contains(q))
+        .toList();
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -181,7 +184,10 @@ class _FilterSheetState extends State<FilterSheet> {
                                   dense: true,
                                   contentPadding: EdgeInsets.zero,
                                   controlAffinity: ListTileControlAffinity.leading,
-                                  title: Text(c.name),
+                                  title: Text(state.categoryLabel(c)),
+                                  subtitle: c.isSub || state.subsOf(c.id!).isEmpty
+                                      ? null
+                                      : Text(tr('সাব-ক্যাটাগরি সহ', 'Includes its sub-categories')),
                                   secondary: Text(
                                     nd(state.usage[c.id] ?? 0),
                                     style: Theme.of(context).textTheme.bodySmall,

@@ -76,7 +76,8 @@ class BackupService {
       'format': 1,
       'exportedAt': DateTime.now().toIso8601String(),
       'categories': [
-        for (final c in state.categories) {'name': c.name, 'color': c.color, 'archived': c.archived},
+        // A sub-category is written as "Main › Sub" (same as in the transactions below)
+        for (final c in state.categories) {'name': state.categoryLabel(c), 'color': c.color, 'archived': c.archived},
       ],
       'transactions': [
         for (final t in state.allTransactions.reversed)
@@ -297,6 +298,9 @@ class BackupService {
     Future<int> catId(String name) async {
       final k = name.trim().toLowerCase();
       if (catIds.containsKey(k)) return catIds[k]!;
+      // "Main › Sub": make the main category first, with its own colour
+      final (main, sub) = AppState.splitPath(name);
+      if (sub != null) await catId(main);
       var c = state.findCategoryByName(name);
       if (c == null) {
         c = await state.addCategory(name, color: b.categoryColors[k]);

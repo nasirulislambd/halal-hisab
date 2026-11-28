@@ -22,7 +22,15 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 
 * Overview with balance, income, expense and a donut chart by category.
   Tap a slice to see its amount; tap the popup to see its entries.
-* Transaction list grouped by day. No swipe-to-delete; deleting always asks first.
+* Transaction list grouped by day. No swipe-to-delete; deleting always asks first, and the
+  Undo bar closes by itself after a few seconds.
+* **Select many transactions** (long press, then tap more) and move them all to another
+  category or sub-category (existing or new), or delete them, with Undo.
+* **Sub-categories** (optional, one level): e.g. Transport › Rickshaw. A main category can be
+  made a sub-category of another (its transactions go with it), a sub-category can become a
+  main category again, and any category can be merged into another. The chart and the
+  filter count a main category together with its sub-categories.
+* The most used categories come first when adding an entry (recent use counts more).
 * Period chips (all time, which is where the app opens, this week, this month, last month, this year, custom) and a filter
   (date, type, category, note text) with an on/off switch.
 * Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
@@ -198,6 +206,8 @@ server. `flutter test tool/pc_demo_test.dart` runs that server on this computer 
 * Each transaction: type (expense/income), amount, date and time, category, note, and source
   (typed in / which import).
 * The same category can be used for both income and expense (e.g. Brother, Lend).
+* A sub-category is a category with a `parent_id` (database version 4). In CSV/JSON/Excel
+  files it is written as `Main › Sub`, and importing such a name creates both.
 
 ## Building on a PC
 

@@ -53,23 +53,24 @@ class FilterCriteria {
       DateWindow(from == null ? null : dayStart(from!), to == null ? null : DateTime(to!.year, to!.month, to!.day + 1));
 
   /// Everything except the date (the date is matched together with the period).
-  bool matchesNonDate(Txn t) {
+  /// [categoryIds] replaces the chosen ones (the app passes them with their sub-categories).
+  bool matchesNonDate(Txn t, {Set<int>? categoryIds}) {
     if (typeActive) {
       if (type == TypeFilter.credit && t.type != TxType.credit) return false;
       if (type == TypeFilter.debit && t.type != TxType.debit) return false;
     }
-    if (categoriesActive && !categoryIds.contains(t.categoryId)) return false;
+    if (categoriesActive && !(categoryIds ?? this.categoryIds).contains(t.categoryId)) return false;
     if (noteActive && !t.note.toLowerCase().contains(note.trim().toLowerCase())) return false;
     return true;
   }
 
   /// Text for the banner: "Note: medicine · Expense only"
-  String describe(Map<int, TxCategory> cats) {
+  String describe(Map<int, String> cats) {
     final parts = <String>[];
     if (dateActive) parts.add('${tr('তারিখ', 'Date')}: ${dateWindow.describe()}');
     if (typeActive) parts.add(type.label);
     if (categoriesActive) {
-      final names = categoryIds.map((id) => cats[id]?.name).whereType<String>().toList();
+      final names = categoryIds.map((id) => cats[id]).whereType<String>().toList();
       parts.add(
         names.length <= 2
             ? '${tr('ক্যাটাগরি', 'Category')}: ${names.join(', ')}'

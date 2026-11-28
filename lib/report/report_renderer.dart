@@ -17,6 +17,7 @@ class ReportData {
     required this.rangeText,
     required this.filterText,
     required this.groupByCategory,
+    this.labels = const {},
   });
 
   /// Transactions for the report (any order)
@@ -26,9 +27,12 @@ class ReportData {
   final String filterText;
   final bool groupByCategory;
 
+  /// Full names ("Transport › Rickshaw"); falls back to [categories].
+  final Map<int, String> labels;
+
   int get credit => txns.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
   int get debit => txns.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
-  String catName(int id) => categories[id]?.name ?? tr('অজানা', 'Unknown');
+  String catName(int id) => labels[id] ?? categories[id]?.name ?? tr('অজানা', 'Unknown');
 }
 
 typedef _Draw = void Function(Canvas c, double y);

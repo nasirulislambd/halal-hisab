@@ -65,11 +65,12 @@ class _ReportScreenState extends State<ReportScreen> {
     final w = range == _Range.all
         ? const DateWindow(null, null)
         : PeriodSelection(PeriodKind.custom, customFrom: from, customTo: to).window();
+    final picked = s.withSubs(cats);
     return s.allTransactions.where((t) {
       if (!w.contains(t.dateTime)) return false;
       if (type == TypeFilter.credit && t.type != TxType.credit) return false;
       if (type == TypeFilter.debit && t.type != TxType.debit) return false;
-      if (cats.isNotEmpty && !cats.contains(t.categoryId)) return false;
+      if (picked.isNotEmpty && !picked.contains(t.categoryId)) return false;
       return true;
     }).toList();
   }
@@ -82,12 +83,12 @@ class _ReportScreenState extends State<ReportScreen> {
 
   String _filterText(AppState s) {
     if (range == _Range.current) {
-      return s.filterActive ? '${tr('ফিল্টার', 'Filter')}: ${s.filter.describe(s.categoryById)}' : '';
+      return s.filterActive ? '${tr('ফিল্টার', 'Filter')}: ${s.filter.describe(s.categoryLabels)}' : '';
     }
     final parts = <String>[];
     if (type != TypeFilter.both) parts.add(type.label);
     if (cats.isNotEmpty) {
-      final names = cats.map((id) => s.categoryById[id]?.name).whereType<String>().toList();
+      final names = cats.map((id) => s.categoryLabels[id]).whereType<String>().toList();
       parts.add('${tr('ক্যাটাগরি', 'Categories')}: ${names.join(', ')}');
     }
     return parts.join(' · ');
@@ -104,6 +105,7 @@ class _ReportScreenState extends State<ReportScreen> {
       final data = ReportData(
         txns: _selected(s),
         categories: s.categoryById,
+        labels: s.categoryLabels,
         rangeText: _rangeText(s),
         filterText: _filterText(s),
         groupByCategory: byCategory,
@@ -307,7 +309,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   subtitle: cats.isEmpty
                       ? null
                       : Text(
-                          cats.map((id) => s.categoryById[id]?.name).whereType<String>().join(', '),
+                          cats.map((id) => s.categoryLabels[id]).whereType<String>().join(', '),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -454,7 +456,8 @@ class _CategoryMultiPickerState extends State<_CategoryMultiPicker> {
   @override
   Widget build(BuildContext context) {
     final q = search.text.trim().toLowerCase();
-    final list = widget.all.where((c) => q.isEmpty || c.name.toLowerCase().contains(q)).toList();
+    final state = AppScope.of(context);
+    final list = widget.all.where((c) => q.isEmpty || state.categoryLabel(c).toLowerCase().contains(q)).toList();
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.8,
       child: Column(
@@ -490,7 +493,7 @@ class _CategoryMultiPickerState extends State<_CategoryMultiPicker> {
               children: [
                 for (final c in list)
                   CheckboxListTile(
-                    title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    title: Text(state.categoryLabel(c), style: const TextStyle(fontWeight: FontWeight.w600)),
                     secondary: Text(nd(widget.usage[c.id] ?? 0)),
                     controlAffinity: ListTileControlAffinity.leading,
                     value: sel.contains(c.id),

@@ -156,7 +156,7 @@ class _ImportMappingScreenState extends State<ImportMappingScreen> {
 
     Widget divider() => const Divider(indent: 16, endIndent: 16, height: 1);
 
-    final existing = state.categories.where((c) => !c.archived).map((c) => c.name).toList()
+    final existing = state.categories.where((c) => !c.archived).map(state.categoryLabel).toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final newCats = fileCategories.entries.where((e) => state.findCategoryByName(e.key) == null).toList()
       ..sort((a, b) => b.value.compareTo(a.value));

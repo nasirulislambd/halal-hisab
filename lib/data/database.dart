@@ -10,7 +10,7 @@ class AppDatabase {
   AppDatabase._(this.db);
   final Database db;
 
-  static const _version = 3;
+  static const _version = 4;
 
   static Future<AppDatabase> open() async {
     final dir = await getDatabasesPath();
@@ -29,7 +29,8 @@ class AppDatabase {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         color INTEGER,
-        archived INTEGER NOT NULL DEFAULT 0
+        archived INTEGER NOT NULL DEFAULT 0,
+        parent_id INTEGER
       )''');
     await db.execute('''
       CREATE TABLE transactions(
@@ -43,6 +44,7 @@ class AppDatabase {
         created_at INTEGER NOT NULL
       )''');
     await db.execute('CREATE INDEX idx_tx_date ON transactions(date_time)');
+    await db.execute('CREATE INDEX idx_tx_cat ON transactions(category_id)');
     await db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)');
 
     // No starting categories: everyone creates their own (or they come from an import).
@@ -70,6 +72,12 @@ class AppDatabase {
           whereArgs: [name],
         );
       }
+    }
+    if (oldV < 4) {
+      // Sub-categories: a nullable parent column. Every existing category stays a main
+      // category and every transaction keeps its category, so nothing changes for old data.
+      await db.execute('ALTER TABLE categories ADD COLUMN parent_id INTEGER');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_tx_cat ON transactions(category_id)');
     }
   }
 
@@ -106,9 +114,39 @@ class AppDatabase {
   Future<void> deleteCategory(int id) => db.delete('categories', where: 'id = ?', whereArgs: [id]);
 
   /// Moves every transaction of [fromId] into [intoId], then deletes [fromId].
-  Future<void> mergeCategory(int fromId, int intoId) => db.transaction((t) async {
+  /// Sub-categories of [fromId] (if any) move under [subsInto].
+  Future<void> mergeCategory(int fromId, int intoId, {int? subsInto}) => db.transaction((t) async {
     await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
+    if (subsInto != null) {
+      await t.update('categories', {'parent_id': subsInto}, where: 'parent_id = ?', whereArgs: [fromId]);
+    }
     await t.delete('categories', where: 'id = ?', whereArgs: [fromId]);
+  });
+
+  /// Makes [id] a sub-category of [parentId] (null = main category). Its own sub-categories,
+  /// if any, move under [parentId] too, so there is only ever one level.
+  Future<void> setParent(int id, int? parentId) => db.transaction((t) async {
+    if (parentId != null) {
+      await t.update('categories', {'parent_id': parentId}, where: 'parent_id = ?', whereArgs: [id]);
+    }
+    await t.update('categories', {'parent_id': parentId}, where: 'id = ?', whereArgs: [id]);
+  });
+
+  /// Sets the category of each transaction (txn id -> category id) in one go.
+  Future<void> moveTxns(Map<int, int> txnToCategory) => db.transaction((t) async {
+    final batch = t.batch();
+    txnToCategory.forEach((txnId, catId) {
+      batch.update('transactions', {'category_id': catId}, where: 'id = ?', whereArgs: [txnId]);
+    });
+    await batch.commit(noResult: true);
+  });
+
+  Future<void> deleteTxns(List<int> ids) => db.transaction((t) async {
+    final batch = t.batch();
+    for (final id in ids) {
+      batch.delete('transactions', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   });
 
   // ---------- transactions ----------

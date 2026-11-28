@@ -15,6 +15,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
+import '../widgets/undo_snack.dart';
 import 'overview_screen.dart';
 import 'transactions_screen.dart';
 
@@ -28,23 +29,164 @@ class HomeScreen extends StatelessWidget {
     final state = AppScope.of(context);
     return DefaultTabController(
       length: 2,
-      child: GlassBackground(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          extendBody: true,
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                const _Header(),
-                if (!state.loaded) const LinearProgressIndicator(),
-                const PeriodBar(),
-                const FilterBanner(),
-                const Expanded(child: TabBarView(children: [OverviewScreen(), TransactionsScreen()])),
-              ],
+      child: _SelectionAndTabs(
+        state: state,
+        child: GlassBackground(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            extendBody: true,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  const _Header(),
+                  if (!state.loaded) const LinearProgressIndicator(),
+                  const PeriodBar(),
+                  const FilterBanner(),
+                  const Expanded(child: TabBarView(children: [OverviewScreen(), TransactionsScreen()])),
+                ],
+              ),
+            ),
+            bottomNavigationBar: ValueListenableBuilder<Set<int>>(
+              valueListenable: state.selection,
+              builder: (context, sel, _) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: sel.isEmpty ? const _Dock() : _SelectionDock(count: sel.length),
+              ),
             ),
           ),
-          bottomNavigationBar: const _Dock(),
+        ),
+      ),
+    );
+  }
+}
+
+/// Switching tabs closes the Undo bar and ends selecting; Back also ends selecting.
+class _SelectionAndTabs extends StatefulWidget {
+  const _SelectionAndTabs({required this.state, required this.child});
+  final AppState state;
+  final Widget child;
+
+  @override
+  State<_SelectionAndTabs> createState() => _SelectionAndTabsState();
+}
+
+class _SelectionAndTabsState extends State<_SelectionAndTabs> {
+  TabController? _tabs;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final t = DefaultTabController.of(context);
+    if (t != _tabs) {
+      _tabs?.removeListener(_onTab);
+      _tabs = t..addListener(_onTab);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabs?.removeListener(_onTab);
+    super.dispose();
+  }
+
+  void _onTab() {
+    if (_tabs!.indexIsChanging) return;
+    appMessengerKey.currentState?.hideCurrentSnackBar();
+    if (_tabs!.index != 1) widget.state.clearSelection();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Set<int>>(
+      valueListenable: widget.state.selection,
+      builder: (context, sel, child) => PopScope(
+        canPop: sel.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) widget.state.clearSelection();
+        },
+        child: child!,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// Takes the dock's place while transactions are selected.
+class _SelectionDock extends StatelessWidget {
+  const _SelectionDock({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.read(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    Widget action(IconData icon, String label, VoidCallback onTap, {bool strong = false}) => Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: strong
+          ? FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: dark ? AppColors.limeGreen : AppColors.deepGreen,
+                foregroundColor: dark ? AppColors.ink : Colors.white,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              onPressed: onTap,
+              icon: Icon(icon, size: 19),
+              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : IconButton(tooltip: label, onPressed: onTap, icon: Icon(icon)),
+    );
+    return SafeArea(
+      key: const ValueKey('selection-dock'),
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.35 : 0.07),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Glass(
+            radius: 30,
+            opacity: dark ? 0.16 : 0.92,
+            padding: const EdgeInsets.fromLTRB(4, 5, 6, 5),
+            child: SizedBox(
+              height: 50,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: tr('বাতিল', 'Cancel'),
+                    onPressed: state.clearSelection,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                  Expanded(
+                    child: Text(
+                      tr('${nd(count)}টি বাছাই', '$count selected'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: scheme.onSurface),
+                    ),
+                  ),
+                  action(Icons.select_all_rounded, tr('সব বাছুন', 'Select all'), state.selectAllVisible),
+                  action(Icons.delete_outline_rounded, tr('মুছুন', 'Delete'), () => deleteSelectedTxns(context)),
+                  action(
+                    Icons.drive_file_move_outline,
+                    tr('সরান', 'Move'),
+                    () => moveSelectedTxns(context),
+                    strong: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

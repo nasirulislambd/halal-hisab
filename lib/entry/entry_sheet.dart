@@ -8,6 +8,7 @@ import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
+import '../widgets/undo_snack.dart';
 
 /// Confirm before deleting; after deleting, offer "Undo".
 Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
@@ -39,14 +40,7 @@ Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
   if (ok != true) return false;
   final removed = await state.deleteTxn(txn.id!);
   if (removed == null) return false;
-  messenger.clearSnackBars();
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(tr('মুছে ফেলা হয়েছে', 'Deleted')),
-      duration: const Duration(seconds: 5),
-      action: SnackBarAction(label: tr('আনডু', 'Undo'), onPressed: () => state.restoreTxn(removed)),
-    ),
-  );
+  showUndoSnack(messenger, tr('মুছে ফেলা হয়েছে', 'Deleted'), () => state.restoreTxn(removed));
   return true;
 }
 
@@ -72,8 +66,7 @@ class EntrySheet extends StatefulWidget {
 class _EntrySheetState extends State<EntrySheet> {
   late TxType type = widget.initialType;
   late final TextEditingController amountCtrl;
-  TextEditingController? noteCtrl; // Autocomplete's own controller
-  late String noteText = widget.existing?.note ?? '';
+  late final noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
   late DateTime dateTime = widget.existing?.dateTime ?? DateTime.now();
   int? categoryId;
   String? error;
@@ -97,6 +90,7 @@ class _EntrySheetState extends State<EntrySheet> {
   @override
   void dispose() {
     amountCtrl.dispose();
+    noteCtrl.dispose();
     amountFocus.dispose();
     super.dispose();
   }
@@ -112,6 +106,21 @@ class _EntrySheetState extends State<EntrySheet> {
       selection: TextSelection.collapsed(offset: start + op.length),
     );
     setState(() {});
+  }
+
+  /// "=": puts the result of the sum (e.g. 450+50) in the amount box itself.
+  void _equals() {
+    final v = evaluateAmount(amountCtrl.text);
+    if (v == null) {
+      if (hasOperator(amountCtrl.text)) setState(() => error = tr('হিসাবটা ঠিক নেই', 'The sum is not complete'));
+      return;
+    }
+    final text = plainMoney(v).replaceAll('.00', '');
+    amountCtrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(() => error = null);
   }
 
   Future<void> _pickDate() async {
@@ -148,7 +157,7 @@ class _EntrySheetState extends State<EntrySheet> {
       saving = true;
     });
     final state = AppScope.read(context);
-    final note = (noteCtrl?.text ?? noteText).trim();
+    final note = noteCtrl.text.trim();
     if (editing) {
       await state.updateTxn(
         widget.existing!.copyWith(type: type, amount: amount, dateTime: dateTime, categoryId: categoryId, note: note),
@@ -175,8 +184,7 @@ class _EntrySheetState extends State<EntrySheet> {
     setState(() {
       savedInfo = '✓ ${tr('সেভ হয়েছে', 'Saved')}: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
       amountCtrl.clear();
-      noteCtrl?.clear();
-      noteText = '';
+      noteCtrl.clear();
       saving = false;
     });
     amountFocus.requestFocus();
@@ -199,11 +207,12 @@ class _EntrySheetState extends State<EntrySheet> {
     final amountColor = isCredit ? AppColors.credit(context) : scheme.onSurface;
     final preview = hasOperator(amountCtrl.text) ? evaluateAmount(amountCtrl.text) : null;
 
-    // Most used categories first; the selected one is always shown
-    var chips = state.categoriesByUsage(type: type).take(12).toList();
+    // Most used categories first (recent use counts more); the selected one is always shown
+    const maxChips = 15;
+    var chips = state.categoriesByUsage(type: type).take(maxChips).toList();
     if (categoryId != null && !chips.any((c) => c.id == categoryId)) {
       final sel = state.categoryById[categoryId];
-      if (sel != null) chips = [sel, ...chips.take(11)];
+      if (sel != null) chips = [sel, ...chips.take(maxChips - 1)];
     }
 
     return Padding(
@@ -280,23 +289,23 @@ class _EntrySheetState extends State<EntrySheet> {
                           padding: const EdgeInsets.only(right: 6),
                           child: _OpKey(op: op, onTap: () => _insertOp(op)),
                         ),
-                      const Spacer(),
-                      if (preview != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Text(
-                            '= ${formatMoney(preview, withSymbol: true)}',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: amountColor),
-                          ),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Text(
-                            tr('ক্যালকুলেটর', 'Calculator'),
-                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                          ),
+                      // "=" puts the result in the box (Save also works out the sum by itself)
+                      _OpKey(op: '=', onTap: _equals, color: accent, textColor: onAccent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          preview != null
+                              ? '= ${formatMoney(preview, withSymbol: true)}'
+                              : tr('ক্যালকুলেটর', 'Calculator'),
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: preview != null
+                              ? TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor)
+                              : TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                         ),
+                      ),
+                      const SizedBox(width: 6),
                     ],
                   ),
                 ],
@@ -325,7 +334,7 @@ class _EntrySheetState extends State<EntrySheet> {
               children: [
                 for (final c in chips)
                   _CatChip(
-                    label: c.name,
+                    label: state.categoryLabel(c),
                     selected: c.id == categoryId,
                     color: accent,
                     onColor: onAccent,
@@ -346,28 +355,15 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 18),
 
-            // Note (with suggestions from earlier notes)
-            Autocomplete<String>(
-              initialValue: TextEditingValue(text: noteText),
-              optionsBuilder: (v) {
-                final q = v.text.trim().toLowerCase();
-                if (q.isEmpty) return const Iterable<String>.empty();
-                return state.noteSuggestions.where((n) => n.toLowerCase().contains(q) && n.toLowerCase() != q).take(6);
-              },
-              onSelected: (v) => noteText = v,
-              fieldViewBuilder: (context, ctrl, focus, onSubmit) {
-                noteCtrl = ctrl;
-                return TextField(
-                  controller: ctrl,
-                  focusNode: focus,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (v) => noteText = v,
-                  decoration: InputDecoration(
-                    hintText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
-                    prefixIcon: const Icon(Icons.notes_rounded),
-                  ),
-                );
-              },
+            // Note (no suggestion list: it covered the screen and was hard to close)
+            TextField(
+              controller: noteCtrl,
+              textCapitalization: TextCapitalization.sentences,
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              decoration: InputDecoration(
+                hintText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
+                prefixIcon: const Icon(Icons.notes_rounded),
+              ),
             ),
             const SizedBox(height: 12),
 
@@ -445,15 +441,17 @@ class _EntrySheetState extends State<EntrySheet> {
 }
 
 class _OpKey extends StatelessWidget {
-  const _OpKey({required this.op, required this.onTap});
+  const _OpKey({required this.op, required this.onTap, this.color, this.textColor});
   final String op;
   final VoidCallback onTap;
+  final Color? color;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surfaceContainerHigh,
+      color: color ?? scheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -462,7 +460,10 @@ class _OpKey extends StatelessWidget {
           width: 42,
           height: 36,
           child: Center(
-            child: Text(op, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+            child: Text(
+              op,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: textColor),
+            ),
           ),
         ),
       ),

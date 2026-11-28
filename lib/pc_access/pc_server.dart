@@ -102,6 +102,7 @@ class PcServer extends ChangeNotifier {
     final left = b.difference(DateTime.now());
     return left.isNegative ? null : left;
   }
+
   Timer? _codeTimer;
   Timer? _sweep;
   bool _background = false; // PcService is running
@@ -275,10 +276,12 @@ class PcServer extends ChangeNotifier {
     final n = _native;
     if (n == null) return;
     if (on) {
-      n.invokeMethod('start', {
-        'text': tr('একটি কম্পিউটার যুক্ত আছে', 'A computer is connected'),
-        'action': tr('সংযোগ বন্ধ', 'Disconnect'),
-      }).catchError((_) => null);
+      n
+          .invokeMethod('start', {
+            'text': tr('একটি কম্পিউটার যুক্ত আছে', 'A computer is connected'),
+            'action': tr('সংযোগ বন্ধ', 'Disconnect'),
+          })
+          .catchError((_) => null);
     } else {
       n.invokeMethod('stop').catchError((_) => null);
     }
@@ -535,11 +538,15 @@ class PcServer extends ChangeNotifier {
       if (m == 'PUT') {
         final name = _name((await _body(req))['name']);
         if (name == null) return _bad(res);
-        final same = state.findCategoryByName(name);
+        // The page shows a sub-category as "Main › Sub"; only the part after "›" is its own name.
+        final (main, sub) = AppState.splitPath(name);
+        final own = AppState.cleanName(cat.isSub ? (sub ?? main) : name);
+        if (own.isEmpty) return _bad(res);
+        final same = state.findChild(cat.parentId, own);
         if (same != null && same.id != cat.id) {
           return _json(res, {'error': 'exists'}, status: HttpStatus.conflict);
         }
-        await state.updateCategory(cat.copyWith(name: name));
+        await state.updateCategory(cat.copyWith(name: own));
         return _json(res, {'category': _catJson(state.categoryById[cat.id]!), 'rev': _rev});
       }
       // DELETE /api/categories/<id>  (only when no entry uses it)
@@ -562,7 +569,7 @@ class PcServer extends ChangeNotifier {
 
   Map<String, Object?> _catJson(TxCategory c) => {
     'id': c.id,
-    'name': c.name,
+    'name': state.categoryLabel(c), // "Main › Sub" for a sub-category
     'color': c.color,
     'archived': c.archived,
     'count': state.usage[c.id] ?? 0,

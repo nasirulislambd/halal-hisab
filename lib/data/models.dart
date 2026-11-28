@@ -15,27 +15,50 @@ enum TxType {
 }
 
 class TxCategory {
-  const TxCategory({this.id, required this.name, required this.color, this.archived = false});
+  const TxCategory({this.id, required this.name, required this.color, this.archived = false, this.parentId});
 
   final int? id;
+
+  /// Own name only. A sub-category is shown as "Parent › Name" (see [categoryPathSeparator]).
   final String name;
 
   /// ARGB colour (for the icon)
   final int color;
   final bool archived;
 
-  TxCategory copyWith({String? name, int? color, bool? archived}) =>
-      TxCategory(id: id, name: name ?? this.name, color: color ?? this.color, archived: archived ?? this.archived);
+  /// null = main category. Otherwise the main category this sub-category belongs to.
+  /// Only one level: a sub-category never has sub-categories of its own.
+  final int? parentId;
 
-  Map<String, Object?> toDb() => {if (id != null) 'id': id, 'name': name, 'color': color, 'archived': archived ? 1 : 0};
+  bool get isSub => parentId != null;
+
+  TxCategory copyWith({String? name, int? color, bool? archived, int? parentId, bool makeMain = false}) => TxCategory(
+    id: id,
+    name: name ?? this.name,
+    color: color ?? this.color,
+    archived: archived ?? this.archived,
+    parentId: makeMain ? null : (parentId ?? this.parentId),
+  );
+
+  Map<String, Object?> toDb() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'color': color,
+    'archived': archived ? 1 : 0,
+    'parent_id': parentId,
+  };
 
   static TxCategory fromDb(Map<String, Object?> m) => TxCategory(
     id: m['id'] as int,
     name: m['name'] as String,
     color: (m['color'] as int?) ?? 0xFF107552,
     archived: (m['archived'] as int? ?? 0) == 1,
+    parentId: m['parent_id'] as int?,
   );
 }
+
+/// Between a main category and its sub-category in names, exports and imports: "Transport › Rickshaw".
+const categoryPathSeparator = ' › ';
 
 class Txn {
   const Txn({

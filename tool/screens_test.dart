@@ -9,6 +9,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/app.dart';
+import 'package:halal_hisab/categories/categories_screen.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/entry/entry_sheet.dart';
@@ -107,6 +108,13 @@ Future<AppState> _demoState() async {
   await add(TxType.debit, 'Donate', 1000, 6, 14, 'masjid');
   await add(TxType.debit, 'Pocket money', 300, 0, 17, 'cha nasta');
   await add(TxType.debit, 'Study', 2200, 7, 12, 'books');
+  // Sub-categories
+  cats['Fish'] = (await state.addCategory('Fish', parentId: cats['Bajar'])).id!;
+  cats['CNG'] = (await state.addCategory('CNG', parentId: cats['Travel'])).id!;
+  cats['Bus'] = (await state.addCategory('Bus', parentId: cats['Travel'])).id!;
+  await add(TxType.debit, 'Fish', 900, 0, 8, 'rui');
+  await add(TxType.debit, 'CNG', 250, 1, 9, '');
+  await add(TxType.debit, 'Bus', 60, 3, 9, '');
   return state;
 }
 
@@ -179,6 +187,41 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '450+50');
     await _shot(tester, '3_entry');
+  });
+
+  testWidgets('categories with sub-categories', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const CategoriesScreen());
+    await _shot(tester, '17_categories');
+    await tester.tap(find.text('Travel'));
+    await _shot(tester, '18_category_actions');
+  });
+
+  testWidgets('select transactions and move', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester);
+    await tester.drag(find.byType(TabBarView), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Pocket money'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bajar').first);
+    await _shot(tester, '19_select_transactions');
+    await tester.tap(find.text('Move'));
+    await _shot(tester, '20_move_to_category');
+  });
+
+  testWidgets('entry sheet en', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester);
+    final ctx = tester.element(find.byType(TabBarView));
+    showEntrySheet(ctx, type: TxType.debit);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '450+50×2');
+    await _shot(tester, '21_entry_en');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('='));
+    await _shot(tester, '22_entry_equals');
   });
 
   testWidgets('dark', (tester) async {

@@ -44,6 +44,7 @@ class AppState extends ChangeNotifier {
 
   List<TxCategory> _categories = [];
   Map<int, TxCategory> _catById = {};
+  Map<int, List<TxCategory>> _subs = {};
   List<Txn> _all = [];
 
   // The app opens on "All time"; the chips change it.
@@ -54,9 +55,24 @@ class AppState extends ChangeNotifier {
   // Cached results
   List<Txn>? _visible;
   Map<int, int>? _usage;
-  List<String>? _notes;
+  final Map<TxType?, Map<int, double>> _scores = {};
 
   bool loaded = false;
+
+  /// Transactions picked with a long press on the Transactions tab (to move or delete together).
+  final selection = ValueNotifier<Set<int>>(const {});
+
+  void toggleSelected(int id) {
+    final s = {...selection.value};
+    if (!s.remove(id)) s.add(id);
+    selection.value = s;
+  }
+
+  void selectAllVisible() => selection.value = {for (final t in visible) t.id!};
+
+  void clearSelection() {
+    if (selection.value.isNotEmpty) selection.value = const {};
+  }
 
   // ---------------- settings ----------------
   ThemeMode _themeMode = ThemeMode.system;
@@ -106,21 +122,26 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     _categories = await db.categories();
-    _catById = {for (final c in _categories) c.id!: c};
+    _sortCategories();
     _all = await db.transactions();
-    _invalidate();
     loaded = true;
-    notifyListeners();
+    _changed();
   }
 
   void _invalidate() {
     _visible = null;
     _usage = null;
-    _notes = null;
+    _scores.clear();
   }
 
   void _changed() {
     _invalidate();
+    // Only what is still on screen stays selected
+    if (selection.value.isNotEmpty) {
+      final ids = {for (final t in visible) t.id};
+      final kept = selection.value.where(ids.contains).toSet();
+      if (kept.length != selection.value.length) selection.value = kept;
+    }
     notifyListeners();
   }
 
@@ -147,14 +168,41 @@ class AppState extends ChangeNotifier {
 
   DateWindow get window => filterOverridesPeriod ? _filter.dateWindow : _period.window();
 
-  String categoryName(int id) => _catById[id]?.name ?? tr('অজানা', 'Unknown');
+  /// Full name: "Groceries", or "Transport › Rickshaw" for a sub-category.
+  String categoryName(int id) {
+    final c = _catById[id];
+    return c == null ? tr('অজানা', 'Unknown') : categoryLabel(c);
+  }
+
+  String categoryLabel(TxCategory c) {
+    final parent = c.parentId == null ? null : _catById[c.parentId];
+    return parent == null ? c.name : '${parent.name}$categoryPathSeparator${c.name}';
+  }
+
+  /// Every category's full name, for reports.
+  Map<int, String> get categoryLabels => {for (final c in _categories) c.id!: categoryLabel(c)};
+
+  /// Main categories (A to Z).
+  List<TxCategory> get mainCategories => _categories.where((c) => c.parentId == null).toList();
+
+  /// Sub-categories of a main category (A to Z).
+  List<TxCategory> subsOf(int id) => _subs[id] ?? const [];
+
+  /// The main category of [id] (itself when it is a main category).
+  int rootId(int id) => _catById[id]?.parentId ?? id;
+
+  /// A main category also stands for all its sub-categories (in the filter and reports).
+  Set<int> withSubs(Iterable<int> ids) => {
+    for (final id in ids) ...[id, for (final s in subsOf(id)) s.id!],
+  };
 
   List<Txn> get visible {
     return _visible ??= () {
       final w = window;
       final useFilter = filterActive;
+      final cats = useFilter && _filter.categoriesActive ? withSubs(_filter.categoryIds) : null;
       return _all
-          .where((t) => w.contains(t.dateTime) && (!useFilter || _filter.matchesNonDate(t)))
+          .where((t) => w.contains(t.dateTime) && (!useFilter || _filter.matchesNonDate(t, categoryIds: cats)))
           .toList(growable: false);
     }();
   }
@@ -163,8 +211,9 @@ class AppState extends ChangeNotifier {
   int get totalDebit => visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
   int get balance => totalCredit - totalDebit;
 
-  /// Split by category. Percentages are of the total of everything shown
-  /// (like the old app). Slices under [minPercent] become "Others" in the chart.
+  /// Split by main category (a sub-category's money counts for its main category).
+  /// Percentages are of the total of everything shown (like the old app).
+  /// Slices under [minPercent] become "Others" in the chart.
   List<CategorySlice> breakdown(ChartMode mode) {
     final map = <String, CategorySlice>{};
     final counts = <String, int>{};
@@ -172,16 +221,11 @@ class AppState extends ChangeNotifier {
     for (final t in visible) {
       if (mode == ChartMode.debit && t.type != TxType.debit) continue;
       if (mode == ChartMode.credit && t.type != TxType.credit) continue;
-      final key = '${t.categoryId}_${t.type.index}';
+      final root = rootId(t.categoryId);
+      final key = '${root}_${t.type.index}';
       sums[key] = (sums[key] ?? 0) + t.amount;
       counts[key] = (counts[key] ?? 0) + 1;
-      map[key] ??= CategorySlice(
-        categoryId: t.categoryId,
-        name: categoryName(t.categoryId),
-        type: t.type,
-        amount: 0,
-        count: 0,
-      );
+      map[key] ??= CategorySlice(categoryId: root, name: categoryName(root), type: t.type, amount: 0, count: 0);
     }
     final list =
         map.entries
@@ -220,36 +264,54 @@ class AppState extends ChangeNotifier {
     }();
   }
 
-  List<TxCategory> categoriesByUsage({TxType? type}) {
-    final Map<int, int> u;
-    if (type == null) {
-      u = usage;
-    } else {
-      u = {};
+  /// Transactions in a category together with its sub-categories.
+  int usageWithSubs(int id) => subsOf(id).fold(usage[id] ?? 0, (s, c) => s + (usage[c.id] ?? 0));
+
+  /// How "hot" each category is: every use counts, and uses in the last 60 days count
+  /// four times more, so what you use now comes first (not what was common years ago,
+  /// for example in imported old data).
+  Map<int, double> _usageScore(TxType? type) {
+    return _scores[type] ??= () {
+      final m = <int, double>{};
+      final recent = DateTime.now().subtract(const Duration(days: 60));
       for (final t in _all) {
-        if (t.type == type) u[t.categoryId] = (u[t.categoryId] ?? 0) + 1;
+        if (type != null && t.type != type) continue;
+        m[t.categoryId] = (m[t.categoryId] ?? 0) + (t.dateTime.isAfter(recent) ? 5 : 1);
       }
-    }
+      return m;
+    }();
+  }
+
+  /// Every category (main and sub), most used first; for [type] only that type's uses count.
+  List<TxCategory> categoriesByUsage({TxType? type}) {
+    final u = _usageScore(type);
     final list = _categories.where((c) => !c.archived).toList()
       ..sort((a, b) {
         final c = (u[b.id] ?? 0).compareTo(u[a.id] ?? 0);
+        return c != 0 ? c : categoryLabel(a).toLowerCase().compareTo(categoryLabel(b).toLowerCase());
+      });
+    return list;
+  }
+
+  /// Main categories, most used first (a main category's score includes its sub-categories).
+  List<TxCategory> mainCategoriesByUsage() {
+    final u = _usageScore(null);
+    double score(TxCategory c) => subsOf(c.id!).fold(u[c.id] ?? 0, (s, x) => s + (u[x.id] ?? 0));
+    final list = mainCategories
+      ..sort((a, b) {
+        final c = score(b).compareTo(score(a));
         return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
     return list;
   }
 
-  /// Earlier notes, most used first.
-  List<String> get noteSuggestions {
-    return _notes ??= () {
-      final m = <String, int>{};
-      for (final t in _all) {
-        final n = t.note.trim();
-        if (n.isEmpty) continue;
-        m[n] = (m[n] ?? 0) + 1;
-      }
-      final list = m.keys.toList()..sort((a, b) => m[b]!.compareTo(m[a]!));
-      return list.take(300).toList();
-    }();
+  /// Sub-categories of [id], most used first.
+  List<TxCategory> subsByUsage(int id) {
+    final u = _usageScore(null);
+    return [...subsOf(id)]..sort((a, b) {
+      final c = (u[b.id] ?? 0).compareTo(u[a.id] ?? 0);
+      return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
   }
 
   // ---------------- period and filter ----------------
@@ -306,35 +368,116 @@ class AppState extends ChangeNotifier {
   }
 
   /// "Undo": puts a deleted transaction back with the same id.
-  Future<void> restoreTxn(Txn t) async {
-    await db.insertTxn(t);
-    _all.add(t);
+  Future<void> restoreTxn(Txn t) => restoreTxns([t]);
+
+  /// Deletes many at once (from multi-select). Returns them for "Undo".
+  Future<List<Txn>> deleteTxns(Iterable<int> ids) async {
+    final set = ids.toSet();
+    final removed = _all.where((t) => set.contains(t.id)).toList();
+    if (removed.isEmpty) return removed;
+    await db.deleteTxns(removed.map((t) => t.id!).toList());
+    _all.removeWhere((t) => set.contains(t.id));
+    _changed();
+    return removed;
+  }
+
+  /// "Undo" for one or many deletes: puts them back with the same ids.
+  Future<void> restoreTxns(List<Txn> list) async {
+    final have = {for (final t in _all) t.id};
+    final missing = list.where((t) => !have.contains(t.id)).toList();
+    await db.insertTxns(missing);
+    _all.addAll(missing);
     _sortAll();
     _changed();
   }
 
+  /// Moves the given transactions into [categoryId]. Returns each one's old category for "Undo".
+  Future<Map<int, int>> moveTxns(Iterable<int> ids, int categoryId) async {
+    final set = ids.toSet();
+    final before = <int, int>{
+      for (final t in _all)
+        if (set.contains(t.id) && t.categoryId != categoryId) t.id!: t.categoryId,
+    };
+    await setTxnCategories({for (final id in before.keys) id: categoryId});
+    return before;
+  }
+
+  /// Sets the category of each transaction (txn id -> category id). Also used to undo a move.
+  Future<void> setTxnCategories(Map<int, int> txnToCategory) async {
+    final m = {
+      for (final e in txnToCategory.entries)
+        if (_catById.containsKey(e.value)) e.key: e.value,
+    };
+    if (m.isEmpty) return;
+    await db.moveTxns(m);
+    _all = [for (final t in _all) m.containsKey(t.id) ? t.copyWith(categoryId: m[t.id]) : t];
+    _changed();
+  }
+
   // ---------------- categories ----------------
-  TxCategory? findCategoryByName(String name) {
-    final n = name.trim().toLowerCase();
+  /// Splits "Transport › Rickshaw" into ("Transport", "Rickshaw"); a plain name gives (name, null).
+  static (String, String?) splitPath(String label) {
+    final i = label.indexOf(categoryPathSeparator.trim());
+    if (i < 0) return (label.trim(), null);
+    final main = label.substring(0, i).trim();
+    final sub = label.substring(i + 1).replaceAll(categoryPathSeparator.trim(), ' ').trim();
+    if (main.isEmpty) return (sub, null);
+    if (sub.isEmpty) return (main, null);
+    return (main, sub);
+  }
+
+  /// A name never contains the "›" sign (it separates main and sub-category).
+  static String cleanName(String name) =>
+      name.replaceAll(categoryPathSeparator.trim(), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  /// Finds by full name: "Groceries" (a main category) or "Transport › Rickshaw".
+  TxCategory? findCategoryByName(String label) {
+    final (main, sub) = splitPath(label);
+    final m = findChild(null, main);
+    if (sub == null || m == null) return sub == null ? m : null;
+    return findChild(m.id, sub);
+  }
+
+  /// Finds a main category ([parentId] null) or a sub-category of [parentId] by its own name.
+  TxCategory? findChild(int? parentId, String name) {
+    final n = cleanName(name).toLowerCase();
     for (final c in _categories) {
-      if (c.name.trim().toLowerCase() == n) return c;
+      if (c.parentId == parentId && c.name.trim().toLowerCase() == n) return c;
     }
     return null;
   }
 
   /// Returns the existing one if the name is already there (no duplicates).
-  Future<TxCategory> addCategory(String name, {int? color}) async {
-    final existing = findCategoryByName(name);
+  /// "Transport › Rickshaw" creates the main category too when needed.
+  /// With [parentId] the new one is a sub-category of that main category.
+  Future<TxCategory> addCategory(String name, {int? color, int? parentId}) async {
+    if (parentId == null) {
+      final (main, sub) = splitPath(name);
+      if (sub != null) {
+        final m = await addCategory(main);
+        return addCategory(sub, color: color, parentId: m.id);
+      }
+    } else if (_catById[parentId]?.parentId != null) {
+      parentId = _catById[parentId]!.parentId; // only one level
+    }
+    final clean = cleanName(name);
+    final existing = findChild(parentId, clean);
     if (existing != null) {
       if (existing.archived) await updateCategory(existing.copyWith(archived: false));
       return _catById[existing.id]!;
     }
+    final parent = parentId == null ? null : _catById[parentId];
     final c = TxCategory(
-      name: name.trim(),
-      color: color ?? AppColors.categoryPalette[_categories.length % AppColors.categoryPalette.length].toARGB32(),
+      name: clean,
+      parentId: parentId,
+      // A sub-category takes its main category's colour unless told otherwise
+      color:
+          color ??
+          parent?.color ??
+          AppColors.categoryPalette[mainCategories.length % AppColors.categoryPalette.length].toARGB32(),
     );
     final id = await db.insertCategory(c);
-    final saved = TxCategory(id: id, name: c.name, color: c.color);
+    final saved = TxCategory(id: id, name: c.name, color: c.color, parentId: parentId);
     _categories.add(saved);
     _sortCategories();
     _changed();
@@ -349,10 +492,61 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  /// Moves every transaction of [fromId] into [intoId] and deletes [fromId].
+  /// If [fromId] has sub-categories they move under [intoId]'s main category
+  /// (one with the same name there is merged into it).
   Future<void> mergeCategory(int fromId, int intoId) async {
+    if (fromId == intoId || !_catById.containsKey(fromId) || !_catById.containsKey(intoId)) return;
+    if (rootId(intoId) == fromId) return; // cannot merge into its own sub-category
+    final newParent = rootId(intoId);
+    await _moveSubsUnder(fromId, newParent);
     await db.mergeCategory(fromId, intoId);
-    _categories.removeWhere((c) => c.id == fromId);
-    _all = _all.map((t) => t.categoryId == fromId ? t.copyWith(categoryId: intoId) : t).toList();
+    _replaceInFilter(fromId, intoId);
+    await load();
+  }
+
+  /// Makes main category [id] a sub-category of main category [parentId]; all its
+  /// transactions go with it. Its own sub-categories become sub-categories of [parentId].
+  /// If [parentId] already has a sub-category with the same name, the two are merged.
+  Future<void> makeSubCategory(int id, int parentId) async {
+    final c = _catById[id];
+    final p = _catById[parentId];
+    if (c == null || p == null || id == parentId || p.parentId != null) return;
+    await _moveSubsUnder(id, parentId);
+    final same = findChild(parentId, c.name);
+    if (same != null && same.id != id) {
+      await db.mergeCategory(id, same.id!);
+      _replaceInFilter(id, same.id!);
+    } else {
+      await db.setParent(id, parentId);
+    }
+    await load();
+  }
+
+  /// Makes a sub-category a main category again. False if a main category with that name exists.
+  Future<bool> makeMainCategory(int id) async {
+    final c = _catById[id];
+    if (c == null || c.parentId == null) return true;
+    final same = findChild(null, c.name);
+    if (same != null) return false;
+    await db.setParent(id, null);
+    await load();
+    return true;
+  }
+
+  Future<void> _moveSubsUnder(int fromParent, int toParent) async {
+    for (final s in [...subsOf(fromParent)]) {
+      final same = findChild(toParent, s.name);
+      if (same != null && same.id != s.id) {
+        await db.mergeCategory(s.id!, same.id!);
+        _replaceInFilter(s.id!, same.id!);
+      } else {
+        await db.setParent(s.id!, toParent);
+      }
+    }
+  }
+
+  void _replaceInFilter(int fromId, int intoId) {
     if (_filter.categoryIds.contains(fromId)) {
       _filter = _filter.copyWith(
         categoryIds: {..._filter.categoryIds}
@@ -360,13 +554,11 @@ class AppState extends ChangeNotifier {
           ..add(intoId),
       );
     }
-    _sortCategories();
-    _changed();
   }
 
-  /// A category that is not used can be deleted.
+  /// A category that is not used (and has no sub-categories) can be deleted.
   Future<bool> deleteCategory(int id) async {
-    if ((usage[id] ?? 0) > 0) return false;
+    if ((usage[id] ?? 0) > 0 || subsOf(id).isNotEmpty) return false;
     await db.deleteCategory(id);
     _categories.removeWhere((c) => c.id == id);
     _sortCategories();
@@ -377,6 +569,10 @@ class AppState extends ChangeNotifier {
   void _sortCategories() {
     _categories.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     _catById = {for (final c in _categories) c.id!: c};
+    _subs = {};
+    for (final c in _categories) {
+      if (c.parentId != null) (_subs[c.parentId!] ??= []).add(c);
+    }
   }
 
   /// Re-read everything after an import/restore.

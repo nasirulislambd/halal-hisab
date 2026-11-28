@@ -43,7 +43,7 @@ class FilterBanner extends StatelessWidget {
                     style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13),
                   ),
                   Text(
-                    state.filter.describe(state.categoryById),
+                    state.filter.describe(state.categoryLabels),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12.5),

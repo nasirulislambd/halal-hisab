@@ -9,6 +9,9 @@ import 'screens/home_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_intro.dart';
+import 'widgets/undo_snack.dart';
+
+final _snackCloser = SnackBarCloser();
 
 class HalalHisabApp extends StatelessWidget {
   const HalalHisabApp({super.key, required this.state, this.home, this.intro = true});
@@ -29,6 +32,8 @@ class HalalHisabApp extends StatelessWidget {
         builder: (context, _) => MaterialApp(
           title: tr('হালাল হিসাব', 'Halal Hisab'),
           debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: appMessengerKey,
+          navigatorObservers: [_snackCloser],
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: state.themeMode,
