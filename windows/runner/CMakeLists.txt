@@ -37,6 +37,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # C++/WinRT (Windows Hello for the app lock).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_compile_options(${BINARY_NAME} PRIVATE "/bigobj")
+# C++/WinRT needs C++20 coroutines (the old /await coroutines are removed from MSVC).
+target_compile_features(${BINARY_NAME} PRIVATE cxx_std_20)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
