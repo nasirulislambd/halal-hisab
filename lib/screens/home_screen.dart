@@ -61,7 +61,9 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// Switching tabs closes the Undo bar and ends selecting; Back also ends selecting.
+/// Switching tabs closes the Undo bar and ends selecting.
+/// Back: first ends selecting, then goes from Transactions to Overview; only on
+/// Overview does Back close the app.
 class _SelectionAndTabs extends StatefulWidget {
   const _SelectionAndTabs({required this.state, required this.child});
   final AppState state;
@@ -90,10 +92,13 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
     super.dispose();
   }
 
+  int _index = 0;
+
   void _onTab() {
     if (_tabs!.indexIsChanging) return;
     appMessengerKey.currentState?.hideCurrentSnackBar();
     if (_tabs!.index != 1) widget.state.clearSelection();
+    if (_tabs!.index != _index) setState(() => _index = _tabs!.index);
   }
 
   @override
@@ -101,9 +106,14 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
     return ValueListenableBuilder<Set<int>>(
       valueListenable: widget.state.selection,
       builder: (context, sel, child) => PopScope(
-        canPop: sel.isEmpty,
+        canPop: sel.isEmpty && _index == 0,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) widget.state.clearSelection();
+          if (didPop) return;
+          if (sel.isNotEmpty) {
+            widget.state.clearSelection();
+          } else {
+            _tabs?.animateTo(0);
+          }
         },
         child: child!,
       ),

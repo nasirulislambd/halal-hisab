@@ -36,6 +36,9 @@ void main() {
     final lm = const PeriodSelection(PeriodKind.lastMonth).window(DateTime(2026, 1, 15));
     expect(lm.start, DateTime(2025, 12, 1));
     expect(lm.end, DateTime(2026, 1, 1));
+    final ly = const PeriodSelection(PeriodKind.lastYear).window(DateTime(2026, 12, 1));
+    expect(ly.start, DateTime(2025, 1, 1));
+    expect(ly.end, DateTime(2026, 1, 1));
   });
 
   test('বাংলা সংখ্যা ও ইংরেজি ভাষা', () {

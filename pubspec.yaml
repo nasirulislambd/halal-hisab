@@ -2,7 +2,7 @@ name: halal_hisab
 description: "Halal Hisab - a private, ad-free personal income and expense tracker"
 publish_to: 'none'
 
-version: 0.4.3+1
+version: 0.4.4+1
 
 environment:
   sdk: ^3.9.0
@@ -65,7 +65,6 @@ flutter:
           weight: 700
     - family: Montserrat
       fonts:
-        - asset: assets/fonts/Montserrat-Latin-700.ttf
-          weight: 700
+        # Only the app name uses it, always in weight 800.
         - asset: assets/fonts/Montserrat-Latin-800.ttf
           weight: 800

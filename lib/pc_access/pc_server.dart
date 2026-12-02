@@ -2,13 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/models.dart';
+import '../import_export/ai_prompt.dart';
+import '../import_export/backup_service.dart';
+import '../import_export/table_import.dart';
 import '../l10n/lang.dart';
+import '../report/report_renderer.dart';
+import '../report/report_xlsx.dart';
 import '../state/app_state.dart';
+import '../theme/app_colors.dart';
+import '../utils/bn_date.dart';
 
 /// "Use from PC": a small web server that runs inside the app.
 ///
@@ -343,12 +352,7 @@ class PcServer extends ChangeNotifier {
         ..set('X-Content-Type-Options', 'nosniff')
         ..set('X-Frame-Options', 'DENY')
         ..set('Referrer-Policy', 'no-referrer')
-        ..set(
-          'Content-Security-Policy',
-          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-              "img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; "
-              "base-uri 'none'; form-action 'none'",
-        );
+        ..set('Content-Security-Policy', await _csp());
 
       // Only http://<phone IP>:<port>. A web site that points its own name at the
       // phone's address ("DNS rebinding") is refused, and so is any request sent by
@@ -380,9 +384,10 @@ class PcServer extends ChangeNotifier {
       }
       _tokens[token] = DateTime.now();
       await _api(req, path);
-    } catch (e) {
+    } catch (_) {
       try {
-        await _json(res, {'error': 'server', 'message': '$e'}, status: HttpStatus.internalServerError);
+        // No details: an error text could tell a stranger on the WiFi about the phone.
+        await _json(res, {'error': 'server'}, status: HttpStatus.internalServerError);
       } catch (_) {}
     }
   }
@@ -398,6 +403,23 @@ class PcServer extends ChangeNotifier {
     '/fonts/hind-400.ttf': ('assets/fonts/HindSiliguri-Bengali-400.ttf', 'font/ttf'),
     '/fonts/hind-600.ttf': ('assets/fonts/HindSiliguri-Bengali-600.ttf', 'font/ttf'),
   };
+
+  String? _cspValue;
+
+  /// Only the page's own script may run (allowed by its SHA-256 hash), so text typed
+  /// into a note or a category name can never run as code, even if it looks like HTML.
+  Future<String> _csp() async {
+    if (_cspValue != null) return _cspValue!;
+    final html = utf8.decode(await _loadAsset('assets/web/index.html'));
+    final hashes = RegExp(r'<script>([\s\S]*?)</script>')
+        .allMatches(html)
+        .map((m) => "'sha256-${base64Encode(sha256.convert(utf8.encode(m.group(1)!)).bytes)}'")
+        .join(' ');
+    return _cspValue =
+        "default-src 'none'; script-src $hashes; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'none'";
+  }
 
   Future<void> _static(HttpRequest req, String path) async {
     final res = req.response;
@@ -492,53 +514,126 @@ class PcServer extends ChangeNotifier {
       return;
     }
 
-    if (seg.first == 'txns') {
-      // POST /api/txns/delete {ids: [..]}
-      if (m == 'POST' && seg.length == 2 && seg[1] == 'delete') {
-        final body = await _body(req);
-        final ids = (body['ids'] as List? ?? const []).whereType<int>().take(100000).toSet();
-        var n = 0;
-        for (final id in ids) {
-          if (await state.deleteTxn(id) != null) n++;
-        }
-        return _json(res, {'deleted': n, 'rev': _rev});
+    // POST /api/undo {id}  (the Undo button after a delete, a move or an import)
+    if (m == 'POST' && path == '/api/undo') {
+      final job = _undo.remove('${(await _body(req))['id'] ?? ''}');
+      if (job == null) return _json(res, {'error': 'expired'}, status: HttpStatus.gone);
+      await job();
+      return _json(res, {'ok': true, 'rev': _rev});
+    }
+
+    if (seg.first == 'txns') return _txnApi(req, m, seg);
+    if (seg.first == 'categories') return _categoryApi(req, m, seg);
+
+    // POST /api/report {ids, byCategory, rangeText, filterText} -> Excel file
+    if (m == 'POST' && path == '/api/report') {
+      final b = await _body(req, maxBytes: 4 << 20);
+      final ids = _ids(b['ids'], max: 1000000);
+      final data = ReportData(
+        txns: state.allTransactions.where((t) => ids.contains(t.id)).toList(),
+        categories: state.categoryById,
+        labels: state.categoryLabels,
+        rangeText: _text(b['rangeText'], 200),
+        filterText: _text(b['filterText'], 400),
+        groupByCategory: b['byCategory'] == true,
+      );
+      return _file(res, buildReportXlsx(data), 'halal-hisab-report-${_stamp()}.xlsx', _xlsxType);
+    }
+
+    // GET /api/export/json  or  /api/export/csv  (backup file)
+    if (m == 'GET' && seg.length == 2 && seg[0] == 'export') {
+      final svc = BackupService(state);
+      if (seg[1] == 'json') {
+        return _file(res, utf8.encode(svc.exportJson()), svc.jsonFileName(), 'application/json; charset=utf-8');
       }
-      // POST /api/txns
-      if (m == 'POST' && seg.length == 1) {
-        final body = await _body(req);
-        final t = _readTxn(body, null);
-        if (t == null) return _bad(res);
-        final saved = await state.addTxn(t);
-        return _json(res, {'txn': _txnJson(saved), 'rev': _rev});
-      }
-      // PUT /api/txns/<id>
-      if (m == 'PUT' && seg.length == 2) {
-        final id = int.tryParse(seg[1]);
-        final old = state.allTransactions.where((t) => t.id == id).firstOrNull;
-        if (old == null) return _json(res, {'error': 'not_found'}, status: HttpStatus.notFound);
-        final t = _readTxn(await _body(req), old);
-        if (t == null) return _bad(res);
-        await state.updateTxn(t);
-        return _json(res, {'txn': _txnJson(t), 'rev': _rev});
+      if (seg[1] == 'csv') {
+        // With a BOM so Excel shows Bangla text correctly
+        return _file(res, utf8.encode('﻿${svc.exportCsv()}'), svc.csvFileName(), 'text/csv; charset=utf-8');
       }
     }
 
-    if (seg.first == 'categories') {
-      // POST /api/categories {name}
-      if (m == 'POST' && seg.length == 1) {
-        final name = _name((await _body(req))['name']);
+    // GET /api/prompt?bn=1&cats=1  (the AI master prompt, optionally with the category names)
+    if (m == 'GET' && path == '/api/prompt') {
+      final q = req.uri.queryParameters;
+      return _json(res, {
+        'text': aiImportPrompt(
+          bangla: q['bn'] == '1',
+          categories: q['cats'] == '1' ? [for (final c in state.categories) state.categoryLabel(c)] : const [],
+        ),
+      });
+    }
+
+    if (seg.first == 'import') return _importApi(req, m, seg);
+
+    return _notFound(res);
+  }
+
+  // ---------------- transactions ----------------
+
+  Future<void> _txnApi(HttpRequest req, String m, List<String> seg) async {
+    final res = req.response;
+    // POST /api/txns/delete {ids: [..]}  -> {deleted, undo}
+    if (m == 'POST' && seg.length == 2 && seg[1] == 'delete') {
+      final ids = _ids((await _body(req, maxBytes: 4 << 20))['ids'], max: 1000000);
+      final removed = await state.deleteTxns(ids);
+      final undo = removed.isEmpty ? null : _keepUndo(() => state.restoreTxns(removed));
+      return _json(res, {'deleted': removed.length, 'undo': undo, 'rev': _rev});
+    }
+    // POST /api/txns/move {ids: [..], cat}  -> {moved, undo}
+    if (m == 'POST' && seg.length == 2 && seg[1] == 'move') {
+      final b = await _body(req, maxBytes: 4 << 20);
+      final cat = b['cat'];
+      if (cat is! int || !state.categoryById.containsKey(cat)) return _bad(res);
+      final before = await state.moveTxns(_ids(b['ids'], max: 1000000), cat);
+      final undo = before.isEmpty ? null : _keepUndo(() => state.setTxnCategories(before));
+      return _json(res, {'moved': before.length, 'undo': undo, 'rev': _rev});
+    }
+    // POST /api/txns
+    if (m == 'POST' && seg.length == 1) {
+      final t = _readTxn(await _body(req), null);
+      if (t == null) return _bad(res);
+      final saved = await state.addTxn(t);
+      return _json(res, {'txn': _txnJson(saved), 'rev': _rev});
+    }
+    // PUT /api/txns/<id>
+    if (m == 'PUT' && seg.length == 2) {
+      final id = int.tryParse(seg[1]);
+      final old = state.allTransactions.where((t) => t.id == id).firstOrNull;
+      if (old == null) return _notFound(res);
+      final t = _readTxn(await _body(req), old);
+      if (t == null) return _bad(res);
+      await state.updateTxn(t);
+      return _json(res, {'txn': _txnJson(t), 'rev': _rev});
+    }
+    return _notFound(res);
+  }
+
+  // ---------------- categories ----------------
+
+  Future<void> _categoryApi(HttpRequest req, String m, List<String> seg) async {
+    final res = req.response;
+    // POST /api/categories {name, parent?}  (parent = a main category: makes a sub-category)
+    if (m == 'POST' && seg.length == 1) {
+      final b = await _body(req);
+      final name = _name(b['name']);
+      final parent = b['parent'];
+      if (name == null) return _bad(res);
+      if (parent != null && (parent is! int || state.categoryById[parent]?.isSub != false)) return _bad(res);
+      final c = await state.addCategory(name, parentId: parent as int?);
+      return _json(res, {'category': _catJson(c), 'rev': _rev});
+    }
+    final id = seg.length >= 2 ? int.tryParse(seg[1]) : null;
+    final cat = id == null ? null : state.categoryById[id];
+    if (cat == null) return _notFound(res);
+
+    // PUT /api/categories/<id> {name?, color?}
+    if (m == 'PUT' && seg.length == 2) {
+      final b = await _body(req);
+      var next = cat;
+      if (b.containsKey('name')) {
+        final name = _name(b['name']);
         if (name == null) return _bad(res);
-        final c = await state.addCategory(name);
-        return _json(res, {'category': _catJson(c), 'rev': _rev});
-      }
-      final id = seg.length == 2 ? int.tryParse(seg[1]) : null;
-      final cat = id == null ? null : state.categoryById[id];
-      if (cat == null) return _json(res, {'error': 'not_found'}, status: HttpStatus.notFound);
-      // PUT /api/categories/<id> {name}
-      if (m == 'PUT') {
-        final name = _name((await _body(req))['name']);
-        if (name == null) return _bad(res);
-        // The page shows a sub-category as "Main › Sub"; only the part after "›" is its own name.
+        // A sub-category may come as "Main › Sub"; only the part after "›" is its own name.
         final (main, sub) = AppState.splitPath(name);
         final own = AppState.cleanName(cat.isSub ? (sub ?? main) : name);
         if (own.isEmpty) return _bad(res);
@@ -546,30 +641,169 @@ class PcServer extends ChangeNotifier {
         if (same != null && same.id != cat.id) {
           return _json(res, {'error': 'exists'}, status: HttpStatus.conflict);
         }
-        await state.updateCategory(cat.copyWith(name: own));
-        return _json(res, {'category': _catJson(state.categoryById[cat.id]!), 'rev': _rev});
+        next = next.copyWith(name: own);
       }
-      // DELETE /api/categories/<id>  (only when no entry uses it)
-      if (m == 'DELETE') {
-        final ok = await state.deleteCategory(cat.id!);
-        if (!ok) return _json(res, {'error': 'in_use'}, status: HttpStatus.conflict);
-        return _json(res, {'ok': true, 'rev': _rev});
+      if (b.containsKey('color')) {
+        final color = b['color'];
+        if (color is! int || !_palette.contains(color)) return _bad(res);
+        next = next.copyWith(color: color);
       }
+      await state.updateCategory(next);
+      return _json(res, {'category': _catJson(state.categoryById[cat.id]!), 'rev': _rev});
     }
 
-    return _json(res, {'error': 'not_found'}, status: HttpStatus.notFound);
+    // POST /api/categories/<id>/merge {into}: all its entries move there and it is deleted.
+    if (m == 'POST' && seg.length == 3 && seg[2] == 'merge') {
+      final into = (await _body(req))['into'];
+      if (into is! int || !state.categoryById.containsKey(into) || into == cat.id) return _bad(res);
+      if (state.rootId(into) == cat.id) return _bad(res); // not into its own sub-category
+      await state.mergeCategory(cat.id!, into);
+      return _json(res, {'ok': true, 'rev': _rev});
+    }
+
+    // POST /api/categories/<id>/parent {parent: id | null}: make it a sub-category, or a main one again.
+    if (m == 'POST' && seg.length == 3 && seg[2] == 'parent') {
+      final parent = (await _body(req))['parent'];
+      if (parent == null) {
+        final ok = await state.makeMainCategory(cat.id!);
+        if (!ok) return _json(res, {'error': 'exists'}, status: HttpStatus.conflict);
+        return _json(res, {'ok': true, 'rev': _rev});
+      }
+      final p = parent is int ? state.categoryById[parent] : null;
+      if (p == null || p.isSub || p.id == cat.id) return _bad(res);
+      if (p.id != cat.parentId) await state.makeSubCategory(cat.id!, p.id!);
+      return _json(res, {'ok': true, 'rev': _rev});
+    }
+
+    // DELETE /api/categories/<id>  (only when no entry uses it and it has no sub-categories)
+    if (m == 'DELETE' && seg.length == 2) {
+      final ok = await state.deleteCategory(cat.id!);
+      if (!ok) return _json(res, {'error': 'in_use'}, status: HttpStatus.conflict);
+      return _json(res, {'ok': true, 'rev': _rev});
+    }
+    return _notFound(res);
   }
+
+  // ---------------- import ----------------
+
+  /// The file read by the last /api/import/read, waiting for "Import".
+  (String, ImportBundle)? _pendingImport;
+
+  /// Biggest file a computer can send for import.
+  static const maxImportBytes = 15 << 20;
+
+  Future<void> _importApi(HttpRequest req, String m, List<String> seg) async {
+    final res = req.response;
+    // POST /api/import/read {name, data (base64)}  -> a summary to check before importing
+    if (m == 'POST' && seg.length == 2 && seg[1] == 'read') {
+      final b = await _body(req, maxBytes: maxImportBytes * 4 ~/ 3 + 4096);
+      final name = _text(b['name'], 120).isEmpty ? 'file' : _text(b['name'], 120);
+      final Uint8List bytes;
+      try {
+        bytes = base64Decode('${b['data'] ?? ''}');
+      } on FormatException {
+        return _bad(res);
+      }
+      if (bytes.isEmpty || bytes.length > maxImportBytes) return _bad(res);
+      final ImportBundle bundle;
+      var ignored = 0;
+      try {
+        final head = utf8.decode(bytes.length > 64 ? bytes.sublist(0, 64) : bytes, allowMalformed: true).trimLeft();
+        if (name.toLowerCase().endsWith('.json') || head.startsWith('{') || head.startsWith('﻿{')) {
+          // A Halal Hisab backup file
+          bundle = BackupService(state).parse(name, utf8.decode(bytes, allowMalformed: true));
+        } else {
+          // CSV, Excel or PDF (the same automatic column matching the phone starts with)
+          final table = readTable(name, bytes);
+          final mapped = applyMapping(table, guessMapping(table)..defaultCategory = tr('অন্যান্য', 'Others'));
+          bundle = mapped.bundle;
+          ignored = mapped.ignored;
+        }
+      } on TableReadException catch (e) {
+        return _json(res, {'error': 'unreadable', 'message': e.message}, status: HttpStatus.unprocessableEntity);
+      } catch (_) {
+        return _json(res, {'error': 'unreadable'}, status: HttpStatus.unprocessableEntity);
+      }
+      if (bundle.rows.isEmpty) return _json(res, {'error': 'empty'}, status: HttpStatus.unprocessableEntity);
+      final id = _newId();
+      _pendingImport = (id, bundle);
+      final svc = BackupService(state);
+      return _json(res, {
+        'id': id,
+        'count': bundle.rows.length,
+        'from': bundle.firstDate?.millisecondsSinceEpoch,
+        'to': bundle.lastDate?.millisecondsSinceEpoch,
+        'credit': bundle.totalCredit,
+        'debit': bundle.totalDebit,
+        'newCategories': svc.countNewCategories(bundle),
+        'duplicates': svc.countDuplicates(bundle),
+        'ignored': ignored,
+        'errors': bundle.errors.take(5).toList(),
+        'sample': [
+          for (final r in bundle.rows.take(8))
+            {
+              'time': r.dateTime.millisecondsSinceEpoch,
+              'type': r.type == TxType.credit ? 'credit' : 'debit',
+              'category': r.category,
+              'note': r.note,
+              'amount': r.amount,
+            },
+        ],
+      });
+    }
+    // POST /api/import/apply {id}: adds the rows (merge: rows already present are skipped).
+    if (m == 'POST' && seg.length == 2 && seg[1] == 'apply') {
+      final id = (await _body(req))['id'];
+      final p = _pendingImport;
+      if (p == null || p.$1 != id) return _json(res, {'error': 'expired'}, status: HttpStatus.gone);
+      _pendingImport = null;
+      final svc = BackupService(state);
+      final r = await svc.apply(p.$2, ImportMode.merge);
+      final undo = r.added == 0 ? null : _keepUndo(() => svc.undoImport(r.source));
+      return _json(res, {
+        'added': r.added,
+        'skipped': r.skipped,
+        'newCategories': r.newCategories,
+        'undo': undo,
+        'rev': _rev,
+      });
+    }
+    return _notFound(res);
+  }
+
+  // ---------------- undo ----------------
+
+  /// Undo jobs by id (only the latest few are kept, and only while the server runs).
+  final _undo = <String, Future<void> Function()>{};
+
+  String _keepUndo(Future<void> Function() job) {
+    final id = _newId();
+    _undo[id] = job;
+    while (_undo.length > 20) {
+      _undo.remove(_undo.keys.first);
+    }
+    return id;
+  }
+
+  String _newId() => List.generate(16, (_) => _rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
+  // ---------------- JSON ----------------
+
+  static final _palette = {for (final c in AppColors.categoryPalette) c.toARGB32()};
 
   Map<String, Object?> _data() => {
     'rev': _rev,
     ..._settings(),
+    'palette': [for (final c in AppColors.categoryPalette) c.toARGB32()],
     'categories': [for (final c in state.categories) _catJson(c)],
     'txns': [for (final t in state.allTransactions) _txnJson(t)],
   };
 
   Map<String, Object?> _catJson(TxCategory c) => {
     'id': c.id,
-    'name': state.categoryLabel(c), // "Main › Sub" for a sub-category
+    'name': c.name, // own name
+    'label': state.categoryLabel(c), // "Main › Sub" for a sub-category
+    'parent': c.parentId,
     'color': c.color,
     'archived': c.archived,
     'count': state.usage[c.id] ?? 0,
@@ -614,24 +848,49 @@ class PcServer extends ChangeNotifier {
     );
   }
 
+  static Set<int> _ids(Object? v, {int max = 100000}) => (v is List ? v : const []).whereType<int>().take(max).toSet();
+
+  static String _text(Object? v, int max) {
+    if (v is! String) return '';
+    final s = v.trim();
+    return s.length > max ? s.substring(0, max) : s;
+  }
+
   static String? _name(Object? v) {
     if (v is! String) return null;
     final s = v.trim();
     return s.isEmpty || s.length > 60 ? null : s;
   }
 
-  static Future<Map<String, Object?>> _body(HttpRequest req) async {
-    final bytes = <int>[];
+  static String _stamp() {
+    final n = DateTime.now();
+    return '${n.year}${two(n.month)}${two(n.day)}-${two(n.hour)}${two(n.minute)}';
+  }
+
+  static const _xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  static Future<Map<String, Object?>> _body(HttpRequest req, {int maxBytes = 64 * 1024}) async {
+    final bytes = BytesBuilder(copy: false);
     await for (final chunk in req) {
-      bytes.addAll(chunk);
-      if (bytes.length > 64 * 1024) throw const FormatException('too big');
+      bytes.add(chunk);
+      if (bytes.length > maxBytes) throw const FormatException('too big');
     }
     if (bytes.isEmpty) return {};
-    final v = jsonDecode(utf8.decode(bytes));
+    final v = jsonDecode(utf8.decode(bytes.takeBytes()));
     return v is Map<String, Object?> ? v : {};
   }
 
   static Future<void> _bad(HttpResponse res) => _json(res, {'error': 'bad_request'}, status: HttpStatus.badRequest);
+
+  static Future<void> _notFound(HttpResponse res) => _json(res, {'error': 'not_found'}, status: HttpStatus.notFound);
+
+  static Future<void> _file(HttpResponse res, List<int> bytes, String name, String type) async {
+    res.headers
+      ..contentType = ContentType.parse(type)
+      ..set('Content-Disposition', 'attachment; filename="$name"');
+    res.add(bytes);
+    await res.close();
+  }
 
   static Future<void> _json(HttpResponse res, Object body, {int status = HttpStatus.ok}) async {
     res.statusCode = status;

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/models.dart';
 import '../l10n/lang.dart';
+import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
@@ -12,7 +14,9 @@ import '../widgets/glass.dart';
 ///
 /// The prompt stays in English (AI chats follow English rules most reliably);
 /// in Bangla mode it asks the AI to answer in Bangla.
-String aiImportPrompt({required bool bangla}) => '''
+String aiImportPrompt({required bool bangla, List<String> categories = const []}) {
+  final known = categories.where((c) => c.trim().isNotEmpty).toList();
+  return '''
 Convert the attached money / finance file into a CSV for my expense app "Halal Hisab".
 The file can be a PDF, Excel, CSV, screenshot, photo or text export from any app or bank.
 
@@ -24,28 +28,36 @@ Columns:
 - time: HH:MM in 24-hour time if the file has a time for the row, otherwise leave it empty.
 - type: "debit" for money going out (expense, payment, withdrawal, minus sign, Dr) or "credit" for money coming in (income, deposit, received, plus sign, Cr).
 - category: the category / type / head of the row exactly as written in the file. If the file has no category, use one short category name based on the note (like Bajar, Rent, Salary) and reuse the same name for similar rows.
+  Sub-categories: the app has main categories with one level of sub-categories. If the file has a category AND a sub-category (or a group and a head), write both as "Main > Sub", for example "Transport > Rickshaw". Never use more than one ">" in a name. Do not put ">" in a plain category name.
 - note: the note / description / details, as one line. If it continues on the next line in the file, join it with a space. Leave empty if there is none. If the file has a separate title or name column, write "Title - note".
 - amount: a positive number with a dot for decimals and no thousands commas, no currency sign, no minus sign. For example 1500.00. The type column already says if it is in or out.
+${known.isEmpty ? '' : '''
 
+My app already has these categories. When a row clearly belongs to one of them, write that exact name (sub-categories are written "Main > Sub"). Otherwise keep the file's own category name:
+${known.map((c) => c.replaceAll(categoryPathSeparator, ' > ')).join('; ')}
+'''}
 Strict rules:
 1. Keep EVERY transaction row, in the same order as the file. Do not skip, merge, summarise or round anything.
 2. Never invent, guess or "correct" data. Copy dates, amounts, categories and notes exactly. If something is unreadable, still keep the row and write UNCLEAR in its note.
 3. Leave out only lines that are not transactions: report titles, column headers, page numbers, page headers and footers, running balance, opening or closing balance, subtotals and totals.
 4. Text that wraps onto the next line belongs to the same transaction. It is not a new row.
-5. Put a value in double quotes if it contains a comma or a double quote, and write a double quote inside it as "".
-6. Do not translate. Keep the language and spelling of the file.
+5. A transfer between my own accounts is still one row: "debit" if money left the account in this file, "credit" if it came in.
+6. Put a value in double quotes if it contains a comma or a double quote, and write a double quote inside it as "".
+7. Do not translate. Keep the language and spelling of the file.
 
 How to give me the result:
-- If you can make files, give me a downloadable file named halal_hisab_import.csv. If you cannot, show the whole CSV in one code block so I can copy it.
+- If you can make files, give me a downloadable file named halal_hisab_import.csv (UTF-8). If you cannot, show the whole CSV in one code block so I can copy it.
 - If it is too long for one reply, split it into parts of about 300 rows. Start every part with the same header line, and wait for me to write "next" before the next part.
 
 After the CSV, write a short check:
 - number of transactions
 - total debit, total credit, and balance (credit minus debit)
 - first and last date
+- the list of category names you used, with how many rows each
 - If the file shows its own totals or row numbers, compare them with yours and say clearly whether they match. If they do not match, find the missing or wrong rows and fix the CSV before you finish.
 - any rows you marked UNCLEAR.
 ${bangla ? '\nPlease write your explanations to me in Bangla (the CSV itself stays exactly as described above).\n' : ''}''';
+}
 
 /// A sheet with simple steps and a button that copies the prompt.
 Future<void> showAiPromptSheet(BuildContext context) {
@@ -152,8 +164,20 @@ Future<void> showAiPromptSheet(BuildContext context) {
   );
 }
 
+/// Whether the copied prompt lists the user's own category names (off by default:
+/// names go into an AI chat only when the user chooses so).
+bool _withCategories = false;
+
+String _promptFor(BuildContext context) {
+  final s = AppScope.read(context);
+  return aiImportPrompt(
+    bangla: Lang.isBn,
+    categories: _withCategories ? [for (final c in s.categories) s.categoryLabel(c)] : const [],
+  );
+}
+
 Future<void> _copyPrompt(BuildContext context) async {
-  await Clipboard.setData(ClipboardData(text: aiImportPrompt(bangla: Lang.isBn)));
+  await Clipboard.setData(ClipboardData(text: _promptFor(context)));
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
@@ -166,12 +190,18 @@ Future<void> _copyPrompt(BuildContext context) async {
 
 /// Shown under "Import": a short explanation, the master prompt itself and a
 /// copy button, so anyone can turn any file into the Halal Hisab format.
-class AiPromptCard extends StatelessWidget {
+class AiPromptCard extends StatefulWidget {
   const AiPromptCard({super.key});
 
   @override
+  State<AiPromptCard> createState() => _AiPromptCardState();
+}
+
+class _AiPromptCardState extends State<AiPromptCard> {
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final hasCategories = AppScope.of(context).categories.isNotEmpty;
     return SoftCard(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
@@ -208,13 +238,31 @@ class AiPromptCard extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
                 child: SelectableText(
-                  aiImportPrompt(bangla: Lang.isBn),
+                  _promptFor(context),
                   style: TextStyle(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          if (hasCategories)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _withCategories,
+              onChanged: (v) => setState(() => _withCategories = v),
+              title: Text(
+                tr('আমার ক্যাটাগরির নামগুলোও দিন', 'Add my category names'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                tr(
+                  'AI তখন আপনার ক্যাটাগরি আর সাব-ক্যাটাগরির নামই ব্যবহার করবে',
+                  'The AI then uses your own category and sub-category names',
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: 10),
           Row(
             children: [
               TextButton.icon(

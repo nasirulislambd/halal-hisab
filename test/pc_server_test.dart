@@ -6,6 +6,7 @@ import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/pc_access/pc_server.dart';
 import 'package:halal_hisab/state/app_state.dart';
+import 'package:halal_hisab/theme/app_colors.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -223,6 +224,178 @@ void main() {
     await server.start(port: 0);
     final (status, _) = await call('GET', '/api/data', token: token);
     expect(status, 401);
+  });
+
+  test('the page may run only its own script (CSP hash)', () async {
+    final res = await (await client.getUrl(Uri.parse('${server.url}/'))).close();
+    await res.drain<void>();
+    final csp = res.headers.value('content-security-policy')!;
+    expect(csp, contains("script-src 'sha256-"));
+    expect(csp, isNot(contains('unsafe-inline\'; style')));
+    expect(csp.split('script-src').last.split(';').first, isNot(contains('unsafe')));
+  });
+
+  test('sub-categories, colour, move, merge and delete from the PC', () async {
+    final token = await pair();
+    var (status, j) = await call('POST', '/api/categories', body: {'name': 'Transport'}, token: token);
+    final transport = j['category']['id'] as int;
+    (status, j) = await call('POST', '/api/categories', body: {'name': 'Rickshaw', 'parent': transport}, token: token);
+    expect(status, 200);
+    final rickshaw = j['category']['id'] as int;
+    expect(j['category']['label'], 'Transport › Rickshaw');
+    expect(j['category']['parent'], transport);
+    // A sub-category cannot have its own sub-category.
+    (status, _) = await call('POST', '/api/categories', body: {'name': 'X', 'parent': rickshaw}, token: token);
+    expect(status, 400);
+
+    // Colour: only from the app's palette.
+    final pal = AppColors.categoryPalette[3].toARGB32();
+    (status, _) = await call('PUT', '/api/categories/$rickshaw', body: {'color': pal}, token: token);
+    expect(status, 200);
+    expect(state.categoryById[rickshaw]!.color, pal);
+    (status, _) = await call('PUT', '/api/categories/$rickshaw', body: {'color': 0xFFFF0000}, token: token);
+    expect(status, 400);
+
+    // Bus (main) -> sub-category of Transport, then back to main.
+    (status, j) = await call('POST', '/api/categories', body: {'name': 'Bus'}, token: token);
+    final bus = j['category']['id'] as int;
+    (status, _) = await call('POST', '/api/categories/$bus/parent', body: {'parent': transport}, token: token);
+    expect(status, 200);
+    expect(state.categoryById[bus]!.parentId, transport);
+    (status, _) = await call('POST', '/api/categories/$bus/parent', body: {'parent': null}, token: token);
+    expect(status, 200);
+    expect(state.categoryById[bus]!.parentId, isNull);
+
+    // A used category cannot be deleted; merging moves its entries and removes it.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    (status, j) = await call(
+      'POST',
+      '/api/txns',
+      body: {'type': 'debit', 'amount': 6000, 'time': now, 'cat': bus, 'note': ''},
+      token: token,
+    );
+    (status, _) = await call('DELETE', '/api/categories/$bus', body: null, token: token);
+    expect(status, 409);
+    // Transport has a sub-category, so it cannot be deleted either.
+    (status, _) = await call('DELETE', '/api/categories/$transport', token: token);
+    expect(status, 409);
+    // Not into its own sub-category.
+    (status, _) = await call('POST', '/api/categories/$transport/merge', body: {'into': rickshaw}, token: token);
+    expect(status, 400);
+    (status, _) = await call('POST', '/api/categories/$bus/merge', body: {'into': rickshaw}, token: token);
+    expect(status, 200);
+    expect(state.categoryById.containsKey(bus), isFalse);
+    expect(state.allTransactions.single.categoryId, rickshaw);
+  });
+
+  test('move and delete many entries, each with Undo', () async {
+    final token = await pair();
+    final a = await state.addCategory('A');
+    final b = await state.addCategory('B');
+    final now = DateTime.now();
+    final ids = <int>[];
+    for (var i = 0; i < 3; i++) {
+      ids.add(
+        (await state.addTxn(
+          Txn(type: TxType.debit, amount: 100 + i, dateTime: now, categoryId: a.id!, createdAt: now),
+        )).id!,
+      );
+    }
+    var (status, j) = await call('POST', '/api/txns/move', body: {'ids': ids, 'cat': b.id}, token: token);
+    expect(j['moved'], 3);
+    expect(state.allTransactions.every((t) => t.categoryId == b.id), isTrue);
+    (status, _) = await call('POST', '/api/undo', body: {'id': j['undo']}, token: token);
+    expect(status, 200);
+    expect(state.allTransactions.every((t) => t.categoryId == a.id), isTrue);
+
+    (status, j) = await call('POST', '/api/txns/delete', body: {'ids': ids.take(2).toList()}, token: token);
+    expect(j['deleted'], 2);
+    expect(state.allTransactions.length, 1);
+    final undo = j['undo'];
+    (status, _) = await call('POST', '/api/undo', body: {'id': undo}, token: token);
+    expect(state.allTransactions.length, 3);
+    expect(state.allTransactions.map((t) => t.id).toSet(), ids.toSet());
+    // An undo works only once, and made-up ids do nothing.
+    (status, _) = await call('POST', '/api/undo', body: {'id': undo}, token: token);
+    expect(status, 410);
+    (status, _) = await call('POST', '/api/undo', body: {'id': 'abc'}, token: token);
+    expect(status, 410);
+  });
+
+  test('import from the PC: preview, then import with Undo', () async {
+    final token = await pair();
+    const csv =
+        'date,time,type,category,note,amount\n'
+        '01/12/2026,10:00,debit,Transport > CNG,office,250\n'
+        '01/12/2026,11:00,credit,Salary,,50000\n';
+    var (status, j) = await call(
+      'POST',
+      '/api/import/read',
+      body: {'name': 'pasted.csv', 'data': base64Encode(utf8.encode(csv))},
+      token: token,
+    );
+    expect(status, 200);
+    expect(j['count'], 2);
+    expect(j['debit'], 25000);
+    expect(j['credit'], 5000000);
+    expect(j['newCategories'], 2);
+    expect(state.allTransactions, isEmpty); // nothing added before "Import"
+
+    (status, j) = await call('POST', '/api/import/apply', body: {'id': j['id']}, token: token);
+    expect(status, 200);
+    expect(j['added'], 2);
+    final cng = state.findCategoryByName('Transport › CNG');
+    expect(cng, isNotNull);
+    expect(cng!.isSub, isTrue);
+    (status, _) = await call('POST', '/api/undo', body: {'id': j['undo']}, token: token);
+    expect(state.allTransactions, isEmpty);
+
+    // The same preview cannot be imported twice.
+    (status, _) = await call('POST', '/api/import/apply', body: {'id': 'old'}, token: token);
+    expect(status, 410);
+    (status, j) = await call(
+      'POST',
+      '/api/import/read',
+      body: {'name': 'x.csv', 'data': base64Encode(utf8.encode('nothing here'))},
+      token: token,
+    );
+    expect(status, 422);
+  });
+
+  test('report, backup and the AI prompt download from the PC', () async {
+    final token = await pair();
+    final c = await state.addCategory('Food');
+    final now = DateTime.now();
+    final t = await state.addTxn(Txn(type: TxType.debit, amount: 5000, dateTime: now, categoryId: c.id!, createdAt: now));
+
+    Future<(int, String?, List<int>)> raw(String method, String path, {Object? body}) async {
+      final req = await client.openUrl(method, Uri.parse('${server.url}$path'));
+      req.headers.set('X-Token', token);
+      if (body != null) {
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(body));
+      }
+      final res = await req.close();
+      final bytes = await res.fold<List<int>>([], (a, b) => a..addAll(b));
+      return (res.statusCode, res.headers.value('content-disposition'), bytes);
+    }
+
+    final (s1, d1, xlsx) = await raw('POST', '/api/report', body: {'ids': [t.id], 'byCategory': true, 'rangeText': 'x'});
+    expect(s1, 200);
+    expect(d1, contains('.xlsx'));
+    expect(xlsx.take(2), [0x50, 0x4B]); // a zip file
+    final (s2, _, json) = await raw('GET', '/api/export/json');
+    expect(s2, 200);
+    expect(utf8.decode(json), contains('"Food"'));
+    final (s3, _, csv) = await raw('GET', '/api/export/csv');
+    expect(s3, 200);
+    expect(utf8.decode(csv), contains('date,time,type,category,note,amount'));
+
+    var (status, j) = await call('GET', '/api/prompt?bn=0&cats=1', token: token);
+    expect(j['text'], contains('date,time,type,category,note,amount'));
+    expect(j['text'], contains('Food'));
+    (status, j) = await call('GET', '/api/prompt?bn=0&cats=0', token: token);
+    expect(j['text'], isNot(contains('already has these categories')));
   });
 
   test('only local network addresses are allowed', () {

@@ -2,13 +2,14 @@ import '../l10n/lang.dart';
 import '../utils/bn_date.dart';
 
 /// The period chips at the top: all time (the default), this week, this month, last month,
-/// this year, custom.
+/// this year, last year, custom.
 enum PeriodKind {
   all('সব সময়', 'All time'),
   thisWeek('এই সপ্তাহ', 'This week'),
   thisMonth('এই মাস', 'This month'),
   lastMonth('গত মাস', 'Last month'),
   thisYear('এই বছর', 'This year'),
+  lastYear('গত বছর', 'Last year'),
   custom('কাস্টম', 'Custom');
 
   const PeriodKind(this._bn, this._en);
@@ -60,6 +61,8 @@ class PeriodSelection {
         return DateWindow(DateTime(now.year, now.month - 1, 1), DateTime(now.year, now.month, 1));
       case PeriodKind.thisYear:
         return DateWindow(DateTime(now.year, 1, 1), DateTime(now.year + 1, 1, 1));
+      case PeriodKind.lastYear:
+        return DateWindow(DateTime(now.year - 1, 1, 1), DateTime(now.year, 1, 1));
       case PeriodKind.all:
         return const DateWindow(null, null);
       case PeriodKind.custom:

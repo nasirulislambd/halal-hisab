@@ -48,6 +48,17 @@ jobs:
           cp $OUT/app-armeabi-v7a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}-old-phones.apk"
           ls -la halal-hisab-*.apk
 
+      # Size check: the biggest parts of the main APK (compressed size in the APK), shown
+      # as a note on the run so size changes are easy to follow between versions.
+      - name: APK size report
+        run: |
+          F=$(ls halal-hisab-*.apk | grep -v old-phones)
+          TOTAL=$(stat -c %s "$F")
+          TOP=$(unzip -lv "$F" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {printf "%8.0f KB  %s\n", $3/1024, $8}' | sort -rn | head -12)
+          echo "$TOP"
+          MSG="APK $(($TOTAL / 1024)) KB. Biggest parts:%0A$(echo "$TOP" | sed ':a;N;$!ba;s/\n/%0A/g')"
+          echo "::notice title=APK size::$MSG"
+
       # Security check: print every permission the APK asks for, and fail the build if
       # anything outside this short list shows up. INTERNET is for Google Drive backup and
       # Use from PC (local WiFi only); FOREGROUND_SERVICE*, POST_NOTIFICATIONS and WAKE_LOCK keep

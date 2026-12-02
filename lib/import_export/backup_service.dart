@@ -24,10 +24,10 @@ class ImportRow {
     required this.type,
     required this.amount,
     required this.dateTime,
-    required this.category,
+    required String category,
     required this.note,
     this.createdAt,
-  });
+  }) : category = normalizeCategoryPath(category);
   final TxType type;
   final int amount; // paisa, always positive
   final DateTime dateTime;

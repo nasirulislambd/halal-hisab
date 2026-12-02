@@ -60,6 +60,13 @@ class TxCategory {
 /// Between a main category and its sub-category in names, exports and imports: "Transport › Rickshaw".
 const categoryPathSeparator = ' › ';
 
+/// In imported files a sub-category may also be written "Transport > Rickshaw" (easier to
+/// type, and what the AI prompt asks for). Both become "Transport › Rickshaw".
+String normalizeCategoryPath(String name) {
+  final s = name.replaceAll(RegExp(r'\s+>\s+'), categoryPathSeparator);
+  return s.contains('›') ? s.replaceAll(RegExp(r'\s*›\s*'), categoryPathSeparator).trim() : s.trim();
+}
+
 class Txn {
   const Txn({
     this.id,

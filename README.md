@@ -31,7 +31,7 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
   main category again, and any category can be merged into another. The chart and the
   filter count a main category together with its sub-categories.
 * The most used categories come first when adding an entry (recent use counts more).
-* Period chips (all time, which is where the app opens, this week, this month, last month, this year, custom) and a filter
+* Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
   (date, type, category, note text) with an on/off switch.
 * Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
@@ -68,10 +68,23 @@ GitHub builds the APK automatically (5–6 minutes after every push to `main`).
    the screen shows an address such as `192.168.1.7:8080` and a 4-digit code.
 3. Type the address in the computer's browser (Chrome / Edge), then the code.
 
-The page shows the balance, the donut chart, the period chips and the filter, and lets you
-add, edit and delete entries (tick entries, then **Delete**) and manage categories. Every
-change is saved straight into the phone's database; changes made on the phone appear on the
-page within a few seconds.
+The page has the same features and look as the app, laid out for a big screen:
+
+* Overview and transactions side by side: balance, the donut chart by category (click a
+  slice or a row for its popup and entries), the period chips and the filter.
+* Add and edit entries with the calculator keys (+ − × ÷ =), the most used categories first,
+  and new categories or sub-categories made on the spot (shortcuts: **E** expense, **I** income).
+* Tick entries to **Move** them to another category or **Delete** them, each with **Undo**.
+* **⋯ → Categories**: add, rename, recolour, add sub-categories, make a category a
+  sub-category (or a main one again), merge, delete.
+* **⋯ → Report**: PDF (through the browser's "Save as PDF") or Excel, by date or by category.
+* **⋯ → Backup & import**: download a backup (JSON or CSV); import a CSV, Excel, PDF or
+  backup file, or pasted CSV text, after a preview, with **Undo this import**; the AI master
+  prompt with a copy button.
+* **⋯ → Settings**: language, Bangla digits and theme for that computer.
+
+Every change is saved straight into the phone's database; changes made on the phone appear
+on the page within a few seconds. Replacing all data with a file is only possible on the phone.
 
 When it runs:
 
@@ -93,8 +106,9 @@ How it stays private:
   30 minutes). The phone shows how many wrong codes were typed; **New code** on the phone
   lifts the wait.
 * Requests through another host name (DNS rebinding) or from another web page (Origin
-  check, JSON-only API) are refused. The page has a strict Content-Security-Policy and
-  shows every name and note as plain text.
+  check, JSON-only API) are refused. The page has a strict Content-Security-Policy (only the
+  page's own script may run, checked by its hash) and shows every name and note as plain text.
+* Error answers carry no details, and Undo works only with the one-time ids the phone hands out.
 * The computer keeps nothing: the page holds the data only while it is open.
 * The connection is plain HTTP inside your network, so use it on your own WiFi, not on
   public WiFi.
@@ -151,7 +165,9 @@ The last 10 backups are kept in Drive.
   **Copy prompt** button. Paste it into ChatGPT, Gemini or Claude together with the file
   (PDF, bank statement, photo…); the AI answers with a CSV in the format below plus a row
   count and totals to check. Import that CSV file, or copy its text and use
-  **Paste CSV text**. The app itself never contacts an AI.
+  **Paste CSV text**. The app itself never contacts an AI. Sub-categories come as
+  `Main > Sub` (for example `Transport > Rickshaw`). With **Add my category names** on, the
+  prompt also lists your own categories so the AI reuses those names (off by default).
 
 The simple CSV format the app itself exports:
 

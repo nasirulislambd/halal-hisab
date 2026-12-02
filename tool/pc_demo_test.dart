@@ -21,7 +21,18 @@ void main() {
     final state = AppState(await AppDatabase.open());
     await state.load();
     final cats = <String, int>{};
-    for (final n in ['Fiverr', 'Extra income', 'House rent', 'Bajar', 'Family expense', 'Wifi', 'Travel', 'Study']) {
+    for (final n in [
+      'Fiverr',
+      'Extra income',
+      'House rent',
+      'Bajar',
+      'Family expense',
+      'Wifi',
+      'Travel',
+      'Study',
+      'Transport › Rickshaw',
+      'Transport › Bus',
+    ]) {
       cats[n] = (await state.addCategory(n)).id!;
     }
     final rnd = Random(3);
@@ -46,6 +57,10 @@ void main() {
     await add(TxType.debit, 'Travel', 650, 2, 'CNG');
     await add(TxType.debit, 'Study', 2200, 7, 'books');
     await add(TxType.debit, 'Bajar', 2300, 35, 'month start');
+    await add(TxType.debit, 'Transport › Rickshaw', 120, 1, 'office');
+    await add(TxType.debit, 'Transport › Bus', 60, 3, '');
+    await add(TxType.credit, 'Fiverr', 30000, 400, 'last year project');
+    await add(TxType.debit, 'House rent', 11000, 380, 'last year rent');
 
     final server = PcServer.forTest(state, (p) => File(p).readAsBytes());
     await server.start();
