@@ -138,12 +138,12 @@ class DriveBackup extends ChangeNotifier {
     return (await runIfDue(force: true), settings.lastError);
   }
 
-  /// Turns backup off. The files already in Drive stay there.
+  /// Turns backup off. The files already in Drive stay there. The Google permission is
+  /// given back only if sync does not use it either.
   Future<void> disable() async {
     settings.enabled = false;
     await _save();
-    final auth = await DriveAuth.authorize(interactive: false);
-    if (auth.token != null) await DriveAuth.revoke(auth.token!);
+    if (await state.db.getMeta('sync_on') != '1') await DriveAuth.signOut();
   }
 
   static BackupOutcome _authOutcome(DriveAuthStatus s) => switch (s) {
@@ -242,7 +242,9 @@ class DriveBackup extends ChangeNotifier {
     if (auth.token == null) return null;
     final client = DriveClient(auth.token!);
     settings.folderId = await client.ensureFolder(knownId: settings.folderId);
-    final files = (await client.list(settings.folderId!)).where((f) => f.name.endsWith('.json')).toList();
+    final files = (await client.list(
+      settings.folderId!,
+    )).where((f) => f.name.endsWith('.json') && f.name != DriveClient.syncFileName).toList();
     return (files, client);
   }
 

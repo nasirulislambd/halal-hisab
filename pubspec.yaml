@@ -2,7 +2,7 @@ name: halal_hisab
 description: "Halal Hisab - a private, ad-free personal income and expense tracker"
 publish_to: 'none'
 
-version: 0.4.4+1
+version: 0.4.5+1
 
 environment:
   sdk: ^3.9.0
@@ -21,12 +21,15 @@ dependencies:
   share_plus: ^13.3.1
   # SHA-256 for the app lock password (already used by other packages, so no extra size).
   crypto: ^3.0.6
+  # Windows app: SQLite through FFI, and Windows' own encryption (DPAPI) for the Google
+  # sign-in. Both were already in the project (as test / sub-dependencies).
+  sqflite_common_ffi: ^2.4.7
+  ffi: ^2.1.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  sqflite_common_ffi: ^2.4.7
 
 flutter:
   uses-material-design: true
@@ -68,3 +71,13 @@ flutter:
         # Only the app name uses it, always in weight 800.
         - asset: assets/fonts/Montserrat-Latin-800.ttf
           weight: 800
+
+# SQLite for the Windows app (sqflite_common_ffi) comes from package:sqlite3, which would
+# also put its own copy into the Android APK. The phone app uses Android's own SQLite
+# (through sqflite), so on Android nothing is added; Windows gets the bundled sqlite3.dll.
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        default: sqlite3

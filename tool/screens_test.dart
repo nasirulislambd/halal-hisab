@@ -4,6 +4,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,8 @@ import 'package:halal_hisab/report/report_renderer.dart';
 import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/settings/settings_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
+import 'package:halal_hisab/sync/drive_sync.dart';
+import 'package:halal_hisab/sync/sync_screen.dart';
 import 'package:halal_hisab/theme/app_theme.dart';
 import 'package:halal_hisab/widgets/app_intro.dart';
 import 'package:path/path.dart' as p;
@@ -50,7 +53,7 @@ Future<void> _loadFonts() async {
     for (final w in [400, 500, 600, 700, 800]) 'assets/fonts/Inter-Latin-$w.ttf',
   ]);
   await fam('Montserrat', [
-    for (final w in [700, 800]) 'assets/fonts/Montserrat-Latin-$w.ttf',
+    for (final w in [800]) 'assets/fonts/Montserrat-Latin-$w.ttf',
   ]);
   await fam('HindSiliguri', [
     for (final w in [400, 500, 600, 700]) 'assets/fonts/HindSiliguri-Bengali-$w.ttf',
@@ -341,5 +344,75 @@ void main() {
     await tester.pumpAndSettle();
     await _shot(tester, '16_use_from_pc');
     await tester.runAsync(() => pc.setEnabled(false));
+  });
+
+  // ---------------- the Windows app (wide window) ----------------
+  Future<void> bootDesktop(WidgetTester tester, {Widget? home, ThemeMode mode = ThemeMode.light}) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.physicalSize = const Size(2480, 1600);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      state = await _demoState();
+      await state.setThemeMode(mode);
+    });
+    await tester.pumpWidget(HalalHisabApp(state: state, home: home, intro: false));
+    await tester.pumpAndSettle();
+    await _precache(tester);
+  }
+
+  testWidgets('windows overview', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    await _shot(tester, '30_windows_overview');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows dark bangla', (tester) async {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = true;
+    await bootDesktop(tester, mode: ThemeMode.dark);
+    await _shot(tester, '31_windows_dark_bn');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows entry', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    await tester.tap(find.text('Add expense').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '450+50');
+    await _shot(tester, '32_windows_entry');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows sync screen', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester, home: const SyncScreen());
+    final sync = DriveSync.of(state);
+    await tester.runAsync(() async {
+      await sync.load();
+      sync
+        ..enabled = true
+        ..email = 'you@gmail.com'
+        ..last = DateTime.now().subtract(const Duration(minutes: 1));
+    });
+    await tester.pumpWidget(HalalHisabApp(state: state, home: const SyncScreen(), intro: false));
+    await _shot(tester, '33_windows_sync');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('phone sync screen', (tester) async {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = true;
+    await boot(tester, home: const SyncScreen());
+    await _shot(tester, '34_phone_sync_bn');
+  });
+
+  testWidgets('windows backup', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester, home: const BackupScreen());
+    await _shot(tester, '35_windows_backup');
+    debugDefaultTargetPlatformOverride = null;
   });
 }

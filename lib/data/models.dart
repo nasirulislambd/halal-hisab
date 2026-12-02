@@ -15,9 +15,13 @@ enum TxType {
 }
 
 class TxCategory {
-  const TxCategory({this.id, required this.name, required this.color, this.archived = false, this.parentId});
+  const TxCategory({this.id, required this.name, required this.color, this.archived = false, this.parentId, this.uid});
 
   final int? id;
+
+  /// The same category on every device (phone and computer), for Google Drive sync.
+  /// Given by the database when the category is first saved.
+  final String? uid;
 
   /// Own name only. A sub-category is shown as "Parent › Name" (see [categoryPathSeparator]).
   final String name;
@@ -32,8 +36,17 @@ class TxCategory {
 
   bool get isSub => parentId != null;
 
-  TxCategory copyWith({String? name, int? color, bool? archived, int? parentId, bool makeMain = false}) => TxCategory(
-    id: id,
+  TxCategory copyWith({
+    String? name,
+    int? color,
+    bool? archived,
+    int? parentId,
+    bool makeMain = false,
+    int? id,
+    String? uid,
+  }) => TxCategory(
+    id: id ?? this.id,
+    uid: uid ?? this.uid,
     name: name ?? this.name,
     color: color ?? this.color,
     archived: archived ?? this.archived,
@@ -46,10 +59,12 @@ class TxCategory {
     'color': color,
     'archived': archived ? 1 : 0,
     'parent_id': parentId,
+    if (uid != null) 'uid': uid,
   };
 
   static TxCategory fromDb(Map<String, Object?> m) => TxCategory(
     id: m['id'] as int,
+    uid: m['uid'] as String?,
     name: m['name'] as String,
     color: (m['color'] as int?) ?? 0xFF107552,
     archived: (m['archived'] as int? ?? 0) == 1,
@@ -77,9 +92,14 @@ class Txn {
     this.note = '',
     this.source = 'manual',
     required this.createdAt,
+    this.uid,
   });
 
   final int? id;
+
+  /// The same entry on every device (phone and computer), for Google Drive sync.
+  /// Given by the database when the entry is first saved; kept by "Undo" after a delete.
+  final String? uid;
   final TxType type;
 
   /// Always positive, in paisa. [type] says whether it is expense or income.
@@ -103,8 +123,10 @@ class Txn {
     int? categoryId,
     String? note,
     String? source,
+    String? uid,
   }) => Txn(
     id: id ?? this.id,
+    uid: uid ?? this.uid,
     type: type ?? this.type,
     amount: amount ?? this.amount,
     dateTime: dateTime ?? this.dateTime,
@@ -123,10 +145,12 @@ class Txn {
     'note': note,
     'source': source,
     'created_at': createdAt.millisecondsSinceEpoch,
+    if (uid != null) 'uid': uid,
   };
 
   static Txn fromDb(Map<String, Object?> m) => Txn(
     id: m['id'] as int,
+    uid: m['uid'] as String?,
     type: TxType.fromDb(m['type'] as int),
     amount: m['amount'] as int,
     dateTime: DateTime.fromMillisecondsSinceEpoch(m['date_time'] as int),

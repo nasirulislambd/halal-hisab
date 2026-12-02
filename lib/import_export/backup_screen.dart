@@ -8,7 +8,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../backup/drive_backup.dart';
 import '../backup/drive_client.dart';
+import '../backup/sign_in_wait.dart';
 import '../l10n/lang.dart';
+import '../platform/platform.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
@@ -174,7 +176,7 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _toggleDrive(bool on) => _run(() async {
     final d = drive;
     if (on) {
-      final (o, msg) = await d.enable();
+      final (o, msg) = await withGoogleSignIn(context, d.enable);
       if (!mounted) return;
       if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
         await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: msg);
@@ -270,7 +272,7 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _backupNow() => _run(() async {
-    final o = await drive.runIfDue(force: true, interactive: true);
+    final o = await withGoogleSignIn(context, () => drive.runIfDue(force: true, interactive: true));
     if (!mounted) return;
     if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
       await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: drive.settings.lastError);
@@ -281,7 +283,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _restoreFromDrive() async {
     (List<DriveFile>, DriveClient)? found;
-    await _run(() async => found = await drive.listBackups());
+    await _run(() async => found = await withGoogleSignIn(context, drive.listBackups));
     if (!mounted) return;
     if (found == null) {
       _snack(tr('Google Drive-এ ঢোকা যায়নি', 'Could not open Google Drive'));
@@ -382,7 +384,9 @@ class _BackupScreenState extends State<BackupScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          tr('আপনার ডাটা শুধু এই ফোনে আছে', 'Your data stays on this phone'),
+                          isDesktop
+                              ? tr('আপনার ডাটা এই কম্পিউটারে আছে', 'Your data stays on this computer')
+                              : tr('আপনার ডাটা শুধু এই ফোনে আছে', 'Your data stays on this phone'),
                           style: text.titleMedium,
                         ),
                         const SizedBox(height: 6),
@@ -390,10 +394,10 @@ class _BackupScreenState extends State<BackupScreen> {
                           tr(
                             'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি।\n'
                                 'শেষ ফাইল ব্যাকআপ: $lastText\n'
-                                'ফোন হারালে বা বদলালে যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
+                                '${isDesktop ? 'কম্পিউটার' : 'ফোন'} হারালে বা বদলালে যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
                             '${state.allTransactions.length} transactions, ${state.categories.length} categories.\n'
                                 'Last file backup: $lastText\n'
-                                'So nothing is lost if the phone is lost or replaced, keep Google Drive backup on.',
+                                'So nothing is lost if the ${isDesktop ? 'computer' : 'phone'} is lost or replaced, keep Google Drive backup on.',
                           ),
                           style: const TextStyle(height: 1.45),
                         ),
@@ -407,22 +411,27 @@ class _BackupScreenState extends State<BackupScreen> {
             ListenableBuilder(listenable: d, builder: (context, _) => _driveCard(context, d)),
             SectionLabel(tr('ফাইল হিসেবে ব্যাকআপ (JSON)', 'Backup as a file (JSON)')),
             group([
-              tile(
-                Icons.share_outlined,
-                tr('ব্যাকআপ শেয়ার করুন', 'Share backup'),
-                tr('Drive, Telegram, Email ইত্যাদিতে পাঠান', 'Send to Drive, Telegram, email…'),
-                () => _share(csv: false),
-              ),
+              // The Windows app saves files; sharing is for the phone.
+              if (!isDesktop)
+                tile(
+                  Icons.share_outlined,
+                  tr('ব্যাকআপ শেয়ার করুন', 'Share backup'),
+                  tr('Drive, Telegram, Email ইত্যাদিতে পাঠান', 'Send to Drive, Telegram, email…'),
+                  () => _share(csv: false),
+                ),
               tile(
                 Icons.save_alt_rounded,
-                tr('ফোনে ফাইল হিসেবে সেভ করুন', 'Save as a file on the phone'),
+                isDesktop
+                    ? tr('ফাইল হিসেবে সেভ করুন', 'Save as a file')
+                    : tr('ফোনে ফাইল হিসেবে সেভ করুন', 'Save as a file on the phone'),
                 tr('Downloads বা যেকোনো ফোল্ডারে', 'Downloads or any folder'),
                 () => _saveFile(csv: false),
               ),
             ]),
             SectionLabel(tr('Excel / Sheets-এর জন্য (CSV)', 'For Excel / Sheets (CSV)')),
             group([
-              tile(Icons.table_view_outlined, tr('CSV শেয়ার করুন', 'Share CSV'), null, () => _share(csv: true)),
+              if (!isDesktop)
+                tile(Icons.table_view_outlined, tr('CSV শেয়ার করুন', 'Share CSV'), null, () => _share(csv: true)),
               tile(Icons.save_alt_rounded, tr('CSV সেভ করুন', 'Save CSV'), null, () => _saveFile(csv: true)),
             ]),
             SectionLabel(tr('রিস্টোর / একসাথে অনেক হিসাব ইমপোর্ট', 'Restore / bulk import')),

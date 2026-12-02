@@ -11,12 +11,18 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../platform/platform.dart';
+import 'desktop_auth.dart';
+
 class DriveFile {
-  DriveFile({required this.id, required this.name, required this.size, required this.created});
+  DriveFile({required this.id, required this.name, required this.size, required this.created, this.version});
   final String id;
   final String name;
   final int size;
   final DateTime? created;
+
+  /// Goes up with every change of the file.
+  final String? version;
 }
 
 class DriveException implements Exception {
@@ -39,12 +45,13 @@ class DriveAuthResult {
   final String? message;
 }
 
-/// Gets an access token from Android.
+/// Gets an access token from Android (or, in the Windows app, from [DesktopAuth]).
 class DriveAuth {
   static const _channel = MethodChannel('halal_hisab/google_drive');
 
   /// interactive=false never shows anything; it returns needsConsent instead.
   static Future<DriveAuthResult> authorize({required bool interactive}) async {
+    if (isDesktop) return DesktopAuth.authorize(interactive: interactive);
     try {
       final r = await _channel.invokeMapMethod<String, Object?>('authorize', {'interactive': interactive});
       final status = switch (r?['status']) {
@@ -64,7 +71,14 @@ class DriveAuth {
     }
   }
 
-  /// Tells Google to forget the permission (used when the user turns backup off).
+  /// Turns off the Google permission when neither backup nor sync uses it any more.
+  static Future<void> signOut() async {
+    if (isDesktop) return DesktopAuth.signOut();
+    final auth = await authorize(interactive: false);
+    if (auth.token != null) await revoke(auth.token!);
+  }
+
+  /// Tells Google to forget the permission.
   static Future<void> revoke(String token) async {
     final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
@@ -92,6 +106,9 @@ class DriveClient {
   final HttpClient _http;
 
   static const folderName = 'Halal Hisab Backup';
+
+  /// The one file that phone and computer share for sync (in the same folder).
+  static const syncFileName = 'halal_hisab_sync.json';
   static const _folderMime = 'application/vnd.google-apps.folder';
 
   void close() => _http.close(force: true);
@@ -195,7 +212,7 @@ class DriveClient {
       'POST',
       _upload
           .resolve('files')
-          .replace(queryParameters: {'uploadType': 'multipart', 'fields': 'id,name,size,createdTime'}),
+          .replace(queryParameters: {'uploadType': 'multipart', 'fields': 'id,name,size,createdTime,version'}),
       body: body.takeBytes(),
       contentType: 'multipart/related; boundary=$boundary',
     );
@@ -229,6 +246,48 @@ class DriveClient {
     return out;
   }
 
+  /// Files this app made with the given name (anywhere in its Drive files), oldest first.
+  Future<List<DriveFile>> findByName(String name) async {
+    final j = await _json(
+      'GET',
+      _api
+          .resolve('files')
+          .replace(
+            queryParameters: {
+              'q': "name='${name.replaceAll("'", r"\'")}' and trashed=false",
+              'orderBy': 'createdTime',
+              'fields': 'files(id,name,size,createdTime,version)',
+              'pageSize': '20',
+              'spaces': 'drive',
+            },
+          ),
+    );
+    return [for (final f in (j['files'] as List?) ?? const []) _file(f as Map<String, dynamic>)];
+  }
+
+  /// The file's version number (goes up with every change), or null if it was deleted.
+  Future<String?> version(String fileId) async {
+    try {
+      final j = await _json('GET', _api.resolve('files/$fileId?fields=version,trashed'));
+      if (j['trashed'] == true) return null;
+      return '${j['version']}';
+    } on DriveException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Replaces a file's content. Returns the new version number.
+  Future<String> replaceContent(String fileId, List<int> content) async {
+    final (_, bytes) = await _send(
+      'PATCH',
+      _upload.resolve('files/$fileId').replace(queryParameters: {'uploadType': 'media', 'fields': 'id,version'}),
+      body: content,
+      contentType: 'application/json',
+    );
+    return '${(jsonDecode(utf8.decode(bytes)) as Map)['version']}';
+  }
+
   Future<Uint8List> download(String fileId) async {
     final (_, bytes) = await _send('GET', _api.resolve('files/$fileId?alt=media'));
     return bytes;
@@ -243,5 +302,6 @@ class DriveClient {
     name: (j['name'] as String?) ?? '',
     size: int.tryParse('${j['size'] ?? 0}') ?? 0,
     created: DateTime.tryParse((j['createdTime'] as String?) ?? '')?.toLocal(),
+    version: j['version'] == null ? null : '${j['version']}',
   );
 }

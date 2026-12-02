@@ -11,6 +11,8 @@ import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
 import '../l10n/lang.dart';
+import '../platform/open_file.dart';
+import '../platform/platform.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
@@ -171,7 +173,17 @@ class _ReportScreenState extends State<ReportScreen> {
       bytes: pdf!,
       mimeType: _mime,
     );
-    if (saved != null && mounted) _snack('${tr('সেভ হয়েছে', 'Saved')}: $fileName');
+    if (saved == null || !mounted) return;
+    if (isDesktop) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${tr('সেভ হয়েছে', 'Saved')}: $fileName'),
+          action: SnackBarAction(label: tr('খুলুন', 'Open'), onPressed: () => openWithDefaultApp(saved.toFilePath())),
+        ),
+      );
+    } else {
+      _snack('${tr('সেভ হয়েছে', 'Saved')}: $fileName');
+    }
   }
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -380,34 +392,42 @@ class _ReportScreenState extends State<ReportScreen> {
                       style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _save,
-                            icon: const Icon(Icons.save_alt_rounded),
-                            label: Text(tr('সেভ', 'Save')),
+                    // The Windows app only saves (then offers to open the file).
+                    if (isDesktop)
+                      BigButton(label: tr('সেভ', 'Save'), icon: Icons.save_alt_rounded, height: 50, onTap: _save)
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _save,
+                              icon: const Icon(Icons.save_alt_rounded),
+                              label: Text(tr('সেভ', 'Save')),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: BigButton(
-                            label: tr('শেয়ার', 'Share'),
-                            icon: Icons.share_rounded,
-                            height: 50,
-                            onTap: _share,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: BigButton(
+                              label: tr('শেয়ার', 'Share'),
+                              icon: Icons.share_rounded,
+                              height: 50,
+                              onTap: _share,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ],
                 ),
               ),
             const SizedBox(height: 12),
             Text(
               tr(
-                'ফাইল শুধু আপনার ফোনেই তৈরি হয়। শেয়ার বা সেভ না করলে কোথাও যায় না।',
-                'The file is made on your phone and goes nowhere unless you share or save it.',
+                isDesktop
+                    ? 'ফাইল শুধু এই কম্পিউটারেই তৈরি হয়। সেভ না করলে কোথাও যায় না।'
+                    : 'ফাইল শুধু আপনার ফোনেই তৈরি হয়। শেয়ার বা সেভ না করলে কোথাও যায় না।',
+                isDesktop
+                    ? 'The file is made on this computer and goes nowhere unless you save it.'
+                    : 'The file is made on your phone and goes nowhere unless you share or save it.',
               ),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),

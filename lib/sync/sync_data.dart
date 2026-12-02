@@ -1,0 +1,362 @@
+/// The data that Google Drive sync keeps in one file in Drive, and how two copies of it
+/// (this device's and the one in Drive) are combined.
+///
+/// Every category and transaction is a record with a [uid] that is the same on every
+/// device and an `upd` time (when it was last changed). A deleted record stays as a
+/// tombstone (`del`), so the other device deletes it too.
+///
+/// Combining (see [SyncSnapshot.merge]) keeps, for each uid, the newest version: if the
+/// same entry was changed on both devices before they synced, the later change wins. Then
+/// [SyncSnapshot.resolve] repairs what two devices can break together, the same way on
+/// every device:
+/// * a transaction whose category was deleted on the other device brings the category back;
+/// * two categories with the same name (made separately on each device) become one;
+/// * a category merged into another on one device takes the other device's new entries with it.
+library;
+
+import 'dart:convert';
+
+class SyncCat {
+  SyncCat({
+    required this.uid,
+    required this.name,
+    required this.color,
+    this.archived = false,
+    this.parent,
+    required this.upd,
+    this.del = false,
+    this.into,
+  });
+
+  final String uid;
+  final String name;
+  final int color;
+  final bool archived;
+
+  /// uid of the main category (null = this is a main category)
+  final String? parent;
+  final int upd;
+  final bool del;
+
+  /// For a deleted category: the category it was merged into.
+  final String? into;
+
+  SyncCat copyWith({
+    String? parent,
+    bool clearParent = false,
+    int? upd,
+    bool? del,
+    String? into,
+    bool clearInto = false,
+  }) => SyncCat(
+    uid: uid,
+    name: name,
+    color: color,
+    archived: archived,
+    parent: clearParent ? null : (parent ?? this.parent),
+    upd: upd ?? this.upd,
+    del: del ?? this.del,
+    into: clearInto ? null : (into ?? this.into),
+  );
+
+  Map<String, Object?> toJson() => {
+    'uid': uid,
+    'name': name,
+    'color': color,
+    if (archived) 'archived': true,
+    if (parent != null) 'parent': parent,
+    'upd': upd,
+    if (del) 'del': true,
+    if (into != null) 'into': into,
+  };
+
+  static SyncCat? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final uid = j['uid'], name = j['name'], color = j['color'], upd = j['upd'];
+    if (uid is! String || uid.isEmpty || uid.length > 64 || name is! String || upd is! int) return null;
+    return SyncCat(
+      uid: uid,
+      name: name.length > 200 ? name.substring(0, 200) : name,
+      color: color is int ? color : 0xFF107552,
+      archived: j['archived'] == true,
+      parent: j['parent'] is String ? j['parent'] as String : null,
+      upd: upd,
+      del: j['del'] == true,
+      into: j['into'] is String ? j['into'] as String : null,
+    );
+  }
+}
+
+class SyncTxn {
+  SyncTxn({
+    required this.uid,
+    required this.type,
+    required this.amount,
+    required this.date,
+    required this.cat,
+    this.note = '',
+    this.source = 'manual',
+    required this.created,
+    required this.upd,
+    this.del = false,
+  });
+
+  SyncTxn.deleted(this.uid, this.upd)
+    : type = 0,
+      amount = 0,
+      date = 0,
+      cat = '',
+      note = '',
+      source = '',
+      created = 0,
+      del = true;
+
+  final String uid;
+
+  /// 0 = expense, 1 = income (same as the database)
+  final int type;
+
+  /// paisa, always positive
+  final int amount;
+
+  /// milliseconds since 1970
+  final int date;
+
+  /// category uid
+  final String cat;
+  final String note;
+  final String source;
+  final int created;
+  final int upd;
+  final bool del;
+
+  SyncTxn copyWith({String? cat, int? upd}) => SyncTxn(
+    uid: uid,
+    type: type,
+    amount: amount,
+    date: date,
+    cat: cat ?? this.cat,
+    note: note,
+    source: source,
+    created: created,
+    upd: upd ?? this.upd,
+    del: del,
+  );
+
+  Map<String, Object?> toJson() => del
+      ? {'uid': uid, 'upd': upd, 'del': true}
+      : {
+          'uid': uid,
+          'type': type,
+          'amount': amount,
+          'date': date,
+          'cat': cat,
+          if (note.isNotEmpty) 'note': note,
+          if (source != 'manual') 'source': source,
+          'created': created,
+          'upd': upd,
+        };
+
+  static SyncTxn? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final uid = j['uid'], upd = j['upd'];
+    if (uid is! String || uid.isEmpty || uid.length > 64 || upd is! int) return null;
+    if (j['del'] == true) return SyncTxn.deleted(uid, upd);
+    final type = j['type'], amount = j['amount'], date = j['date'], cat = j['cat'], created = j['created'];
+    if (type is! int || amount is! int || date is! int || cat is! String) return null;
+    if (amount < 0 || (type != 0 && type != 1)) return null;
+    final note = j['note'] is String ? j['note'] as String : '';
+    return SyncTxn(
+      uid: uid,
+      type: type,
+      amount: amount,
+      date: date,
+      cat: cat,
+      note: note.length > 2000 ? note.substring(0, 2000) : note,
+      source: j['source'] is String ? j['source'] as String : 'manual',
+      created: created is int ? created : date,
+      upd: upd,
+    );
+  }
+}
+
+class SyncFormatException implements Exception {
+  SyncFormatException(this.message, {this.tooNew = false});
+  final String message;
+
+  /// Made by a newer version of the app.
+  final bool tooNew;
+  @override
+  String toString() => message;
+}
+
+class SyncSnapshot {
+  SyncSnapshot({Map<String, SyncCat>? cats, Map<String, SyncTxn>? txns}) : cats = cats ?? {}, txns = txns ?? {};
+
+  final Map<String, SyncCat> cats;
+  final Map<String, SyncTxn> txns;
+
+  static const format = 'halal-hisab-sync';
+  static const version = 1;
+
+  /// Used if a transaction points to a category that exists nowhere (should never happen).
+  static const uncategorizedUid = 'uncategorized';
+
+  int get liveTxnCount => txns.values.where((t) => !t.del).length;
+  int get liveCatCount => cats.values.where((c) => !c.del).length;
+  bool get isEmpty => liveTxnCount == 0 && liveCatCount == 0;
+
+  /// The same data always gives the same text (records sorted by uid), so two copies
+  /// can be compared and hashed.
+  String encode({String? by}) {
+    final c = cats.keys.toList()..sort();
+    final t = txns.keys.toList()..sort();
+    return jsonEncode({
+      'format': format,
+      'version': version,
+      'by': ?by,
+      'categories': [for (final k in c) cats[k]!.toJson()],
+      'transactions': [for (final k in t) txns[k]!.toJson()],
+    });
+  }
+
+  /// Only the data (not who wrote it), to see whether two copies are the same.
+  String get canonical => encode();
+
+  static SyncSnapshot decode(String text) {
+    Object? j;
+    try {
+      j = jsonDecode(text);
+    } catch (_) {
+      throw SyncFormatException('The sync file in Drive is damaged');
+    }
+    if (j is! Map || j['format'] != format) throw SyncFormatException('Not a Halal Hisab sync file');
+    final v = j['version'];
+    if (v is int && v > version) {
+      throw SyncFormatException('The sync file was made by a newer version of the app', tooNew: true);
+    }
+    final s = SyncSnapshot();
+    for (final x in (j['categories'] as List?) ?? const []) {
+      final c = SyncCat.fromJson(x);
+      if (c != null) s.cats[c.uid] = c;
+    }
+    for (final x in (j['transactions'] as List?) ?? const []) {
+      final t = SyncTxn.fromJson(x);
+      if (t != null) s.txns[t.uid] = t;
+    }
+    return s;
+  }
+
+  // ------------------------------------------------------------ combining
+
+  /// For each uid, the newer version. On the same time a delete wins, then the larger
+  /// text, so every device picks the same one.
+  static SyncSnapshot merge(SyncSnapshot a, SyncSnapshot b) {
+    T pick<T>(T? x, T? y, int Function(T) upd, bool Function(T) del, Object? Function(T) json) {
+      if (x == null) return y as T;
+      if (y == null) return x;
+      final ux = upd(x), uy = upd(y);
+      if (ux != uy) return ux > uy ? x : y;
+      if (del(x) != del(y)) return del(x) ? x : y;
+      return jsonEncode(json(x)).compareTo(jsonEncode(json(y))) >= 0 ? x : y;
+    }
+
+    final out = SyncSnapshot();
+    for (final k in {...a.cats.keys, ...b.cats.keys}) {
+      out.cats[k] = pick<SyncCat>(a.cats[k], b.cats[k], (c) => c.upd, (c) => c.del, (c) => c.toJson());
+    }
+    for (final k in {...a.txns.keys, ...b.txns.keys}) {
+      out.txns[k] = pick<SyncTxn>(a.txns[k], b.txns[k], (t) => t.upd, (t) => t.del, (t) => t.toJson());
+    }
+    return out;
+  }
+
+  /// Repairs links between records (see the top of this file). Changes this snapshot
+  /// and returns it. Each repair raises the record's time by 1 ms, so the repaired
+  /// version wins over the old one on every device.
+  SyncSnapshot resolve() {
+    for (var round = 0; round < 8; round++) {
+      if (!_resolveOnce()) break;
+    }
+    return this;
+  }
+
+  /// Follows "merged into" links to the category that is left.
+  String _target(String uid) {
+    var u = uid;
+    for (var i = 0; i < 16; i++) {
+      final c = cats[u];
+      if (c == null || !c.del || c.into == null || c.into == u) return u;
+      u = c.into!;
+    }
+    return u;
+  }
+
+  void _revive(String uid) {
+    final c = cats[uid];
+    if (c != null && c.del) cats[uid] = c.copyWith(del: false, clearInto: true, upd: c.upd + 1);
+  }
+
+  bool _resolveOnce() {
+    var changed = false;
+
+    // 1. Transactions point to a live category.
+    for (final t in txns.values.toList()) {
+      if (t.del) continue;
+      var target = _target(t.cat);
+      if (!cats.containsKey(target)) {
+        target = uncategorizedUid;
+        cats[target] ??= SyncCat(uid: target, name: 'Uncategorized', color: 0xFF7C8B84, upd: 0);
+      }
+      if (cats[target]!.del) {
+        _revive(target);
+        changed = true;
+      }
+      if (target != t.cat) {
+        txns[t.uid] = t.copyWith(cat: target, upd: t.upd + 1);
+        changed = true;
+      }
+    }
+
+    // 2. A live sub-category points to a live main category (one level only).
+    for (final c in cats.values.toList()) {
+      if (c.del || c.parent == null) continue;
+      var p = _target(c.parent!);
+      final pc = cats[p];
+      String? want = p;
+      if (pc == null || p == c.uid) {
+        want = null;
+      } else if (pc.parent != null) {
+        // its parent became a sub-category on the other device: go one level up
+        final up = _target(pc.parent!);
+        want = (up == c.uid || !cats.containsKey(up)) ? null : up;
+        p = up;
+      }
+      if (want != null && cats[want]!.del) {
+        _revive(want);
+        changed = true;
+      }
+      if (want != c.parent) {
+        cats[c.uid] = c.copyWith(parent: want, clearParent: want == null, upd: c.upd + 1);
+        changed = true;
+      }
+    }
+
+    // 3. Two live categories with the same name in the same place become one
+    //    (the one with the smaller uid stays, on every device).
+    final groups = <String, List<SyncCat>>{};
+    for (final c in cats.values) {
+      if (c.del) continue;
+      (groups['${c.parent ?? ''}\u0000${c.name.trim().toLowerCase()}'] ??= []).add(c);
+    }
+    for (final g in groups.values) {
+      if (g.length < 2) continue;
+      g.sort((a, b) => a.uid.compareTo(b.uid));
+      for (final dup in g.skip(1)) {
+        cats[dup.uid] = dup.copyWith(del: true, into: g.first.uid, upd: dup.upd + 1);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+}

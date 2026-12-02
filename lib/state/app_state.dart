@@ -342,8 +342,7 @@ class AppState extends ChangeNotifier {
 
   // ---------------- writing transactions ----------------
   Future<Txn> addTxn(Txn t) async {
-    final id = await db.insertTxn(t);
-    final saved = t.copyWith(id: id);
+    final saved = await db.insertTxn(t);
     _all.add(saved);
     _sortAll();
     _changed();
@@ -385,8 +384,7 @@ class AppState extends ChangeNotifier {
   Future<void> restoreTxns(List<Txn> list) async {
     final have = {for (final t in _all) t.id};
     final missing = list.where((t) => !have.contains(t.id)).toList();
-    await db.insertTxns(missing);
-    _all.addAll(missing);
+    _all.addAll(await db.insertTxns(missing));
     _sortAll();
     _changed();
   }
@@ -476,8 +474,7 @@ class AppState extends ChangeNotifier {
           parent?.color ??
           AppColors.categoryPalette[mainCategories.length % AppColors.categoryPalette.length].toARGB32(),
     );
-    final id = await db.insertCategory(c);
-    final saved = TxCategory(id: id, name: c.name, color: c.color, parentId: parentId);
+    final saved = await db.insertCategory(c);
     _categories.add(saved);
     _sortCategories();
     _changed();
