@@ -26,6 +26,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../platform/open_file.dart';
 import 'drive_client.dart';
 
 class DesktopAuth {
@@ -168,7 +169,7 @@ class DesktopAuth {
   static Future<bool> _openBrowser(String url) async {
     try {
       final r = Platform.isWindows
-          ? await Process.run('rundll32', ['url.dll,FileProtocolHandler', url])
+          ? await Process.run(windowsTool('rundll32.exe'), ['url.dll,FileProtocolHandler', url])
           : await Process.run(Platform.isMacOS ? 'open' : 'xdg-open', [url]);
       return r.exitCode == 0;
     } catch (_) {

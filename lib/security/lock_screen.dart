@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/lang.dart';
+import '../platform/platform.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_intro.dart';
@@ -17,7 +18,7 @@ class LockGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
+    final gate = ListenableBuilder(
       listenable: lock,
       builder: (context, _) => Stack(
         children: [
@@ -26,6 +27,15 @@ class LockGate extends StatelessWidget {
           if (lock.locked) Positioned.fill(child: LockScreen(lock: lock)),
         ],
       ),
+    );
+    if (!isDesktop) return gate;
+    // Computer app: every mouse touch counts as use (keys: see AppLock.startDesktopAutoLock).
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => lock.activity(),
+      onPointerHover: (_) => lock.activity(),
+      onPointerSignal: (_) => lock.activity(),
+      child: gate,
     );
   }
 }

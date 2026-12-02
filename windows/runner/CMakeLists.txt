@@ -34,6 +34,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# Session lock notifications (the app lock closes the app when Windows is locked).
+target_link_libraries(${BINARY_NAME} PRIVATE "wtsapi32.lib")
 # C++/WinRT (Windows Hello for the app lock).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_compile_options(${BINARY_NAME} PRIVATE "/bigobj")

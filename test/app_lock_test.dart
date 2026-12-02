@@ -88,4 +88,30 @@ void main() {
     lock.appShown();
     expect(lock.locked, isFalse);
   });
+
+  test('computer app: locks after 5 minutes without use, not while in use', () async {
+    final lock = AppLock(db);
+    await lock.load();
+    await lock.setPin('4821');
+    lock.unlock();
+    final start = DateTime.now();
+    lock.checkIdle(start.add(const Duration(minutes: 4)));
+    expect(lock.locked, isFalse);
+    lock.activity(); // a mouse move or key press
+    lock.checkIdle(DateTime.now().add(const Duration(minutes: 4, seconds: 59)));
+    expect(lock.locked, isFalse);
+    lock.checkIdle(DateTime.now().add(AppLock.idleLockAfter));
+    expect(lock.locked, isTrue);
+  });
+
+  test('computer app: Windows lock closes the app at once, only when a PIN is set', () async {
+    final lock = AppLock(db);
+    await lock.load();
+    lock.lockNow();
+    expect(lock.locked, isFalse); // no PIN: nothing to lock
+    await lock.setPin('4821');
+    lock.unlock();
+    lock.lockNow();
+    expect(lock.locked, isTrue);
+  });
 }

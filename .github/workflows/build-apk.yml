@@ -32,6 +32,29 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
+      # The signing key: from the ANDROID_KEYSTORE_* repository secrets when they are set
+      # (needed once the repository is public and the key file is gone from it). Without
+      # them the key file in android/app is used (see android/app/build.gradle.kts).
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret: using the key file in the repository (if any)."
+            exit 0
+          fi
+          KS="$RUNNER_TEMP/halal_hisab.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS"
+          {
+            echo "HH_KEYSTORE_PATH=$KS"
+            echo "HH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "HH_KEY_ALIAS=$KEY_ALIAS"
+            echo "HH_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       # The build number goes up every run, so a new APK installs as an update over the old one.
       # split-per-abi: a separate, smaller APK per phone CPU type (~18 MB instead of ~55 MB for all).
       - name: Build release APKs
@@ -133,7 +156,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           $name = "halal-hisab-$env:VERSION-build${{ github.run_number }}-portable"
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\$name.zip"
+          # Everything inside one "Halal Hisab" folder, so unzipping into Downloads does not
+          # put the app's files loose next to other downloads.
+          $stage = "build\portable\Halal Hisab"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item -Recurse "build\windows\x64\runner\Release\*" $stage
+          Compress-Archive -Path $stage -DestinationPath "dist\$name.zip"
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
@@ -167,6 +195,14 @@ jobs:
           echo "VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_ENV"
           ls -la out
 
+      # A list of SHA-256 fingerprints of every file, so a downloaded file can be checked
+      # (Windows: certutil -hashfile <file> SHA256).
+      - name: Checksums
+        run: |
+          cd out
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -181,5 +217,7 @@ jobs:
             (it shows this because the app is not from the Microsoft Store). The `-portable.zip` file is the
             same app without installing: unzip it anywhere and open `HalalHisab.exe`.
             Installing a new version over the old one keeps all your data.
+
+            Download the app only from this Releases page. `SHA256SUMS.txt` lists each file's fingerprint.
           files: out/*
           make_latest: true

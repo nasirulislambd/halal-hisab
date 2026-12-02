@@ -34,6 +34,8 @@ Future<void> main() async {
   // App lock (if the user set a password): locked from the start.
   final lock = AppLock.of(db);
   await lock.load();
+  // Computer app: also locks after a few minutes without use and when Windows is locked.
+  if (isDesktop) lock.startDesktopAutoLock();
   runApp(HalalHisabApp(state: state));
 
   // Automatic Google Drive backup (only if the user turned it on): checked a few

@@ -2,6 +2,7 @@
 
 #include <flutter/standard_method_codec.h>
 #include <UserConsentVerifierInterop.h>
+#include <wtsapi32.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.UI.h>
 
@@ -66,6 +67,10 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         HandleLockCall(call, std::move(result));
       });
+
+  // Tell the app when Windows itself is locked (Windows key + L, sleep, switching user),
+  // so the app lock closes the app too.
+  ::WTSRegisterSessionNotification(GetHandle(), NOTIFY_FOR_THIS_SESSION);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -141,6 +146,7 @@ void FlutterWindow::HandleLockCall(
 }
 
 void FlutterWindow::OnDestroy() {
+  if (GetHandle() != nullptr) ::WTSUnRegisterSessionNotification(GetHandle());
   lock_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -166,6 +172,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_WTSSESSION_CHANGE:
+      if (wparam == WTS_SESSION_LOCK && lock_channel_) {
+        lock_channel_->InvokeMethod("sessionLocked", nullptr);
+      }
       break;
     case kHelloCheckDone:
       if (pending_check_) {
