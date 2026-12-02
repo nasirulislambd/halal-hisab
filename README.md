@@ -24,14 +24,14 @@ The Windows app is the full app (every feature of the phone app), running on its
 does not need the phone. GitHub builds it together with the APK.
 
 1. Open https://github.com/nasirulislambd/halal-hisab/releases/latest on the computer.
-2. Download `halal-hisab-...-windows-setup.exe` and open it. It installs for your Windows
+2. Download `halal-hisab-...-setup.exe` and open it. It installs for your Windows
    user only (no administrator rights) and adds Halal Hisab to the Start menu.
 3. If Windows shows "Windows protected your PC", click **More info → Run anyway** (it shows
    this because the app is not from the Microsoft Store and not code-signed).
 4. Install new versions the same way. Your data stays (it is kept in
    `%APPDATA%\Nasirul Islam\Halal Hisab`, not in the program folder).
 
-The `-windows.zip` file is the same app without installing: unzip it anywhere and open
+The `-portable.zip` file is the same app without installing: unzip it anywhere and open
 `HalalHisab.exe`. Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit.
 
 On a computer the app shows Overview and Transactions side by side. Shortcuts: **Ctrl+E**
@@ -185,7 +185,7 @@ signing key. Then, in the app: **⋯ → Backup & restore → Back up to Drive**
 ### For the Windows app (Drive backup and sync)
 
 7. In the same project: **Clients** → **Create client** → type **Desktop app**, name
-   `Halal Hisab Windows` → **Create**. Copy the **Client ID** and **Client secret**.
+   `Halal Hisab` (this name is never shown in the app) → **Create**. Copy the **Client ID** and **Client secret**.
 8. In GitHub: this repository → **Settings → Secrets and variables → Actions → New
    repository secret**, twice:
    * `GOOGLE_DESKTOP_CLIENT_ID` = the Client ID

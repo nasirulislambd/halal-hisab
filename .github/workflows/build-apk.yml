@@ -132,7 +132,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "halal-hisab-$env:VERSION-build${{ github.run_number }}-windows"
+          $name = "halal-hisab-$env:VERSION-build${{ github.run_number }}-portable"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\$name.zip"
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
@@ -176,9 +176,9 @@ jobs:
             For a very old phone (from before 2017), take the "old-phones" file instead.
             Installing over the previous version keeps all your data.
 
-            **Windows computer:** download the `-windows-setup.exe` file and open it (no administrator
+            **Computer (Windows 10 / 11):** download the `-setup.exe` file and open it (no administrator
             rights needed). If Windows shows "Windows protected your PC", click **More info → Run anyway**
-            (it shows this because the app is not from the Microsoft Store). The `-windows.zip` file is the
+            (it shows this because the app is not from the Microsoft Store). The `-portable.zip` file is the
             same app without installing: unzip it anywhere and open `HalalHisab.exe`.
             Installing a new version over the old one keeps all your data.
           files: out/*

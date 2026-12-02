@@ -128,7 +128,7 @@ class _SyncScreenState extends State<SyncScreen> {
         ? (notConfigured
               ? tr(
                   'কম্পিউটারের অ্যাপের জন্য Google সেটআপ এখনো শেষ হয়নি (Google Cloud-এ "Desktop app" OAuth client)। সেটআপ হলে নতুন ভার্সন নামিয়ে নিন।',
-                  'Google setup for the Windows app is not finished yet (a "Desktop app" OAuth client in Google Cloud). Download the new version after the setup.',
+                  'Google setup for the computer app is not finished yet (a "Desktop app" OAuth client in Google Cloud). Download the new version after the setup.',
                 )
               : tr(
                   'Google অনুমতি দেয়নি। আবার চেষ্টা করুন এবং Google-এর পাতায় Drive-এর অনুমতির ঘরে টিক দিন।',
@@ -217,8 +217,8 @@ class _SyncScreenState extends State<SyncScreen> {
                           const SizedBox(height: 6),
                           Text(
                             tr(
-                              'ফোনের অ্যাপ আর Windows অ্যাপ, দুটোতেই একই Google অ্যাকাউন্ট দিয়ে এটা চালু করুন। একটাতে যোগ, বদল বা মুছলে অন্যটাতেও হয়ে যাবে (দুটোতেই ইন্টারনেট থাকলে এক মিনিটের মধ্যে)।',
-                              'Turn this on in the phone app and in the Windows app, with the same Google account. Whatever you add, change or delete on one appears on the other (within a minute when both are online).',
+                              'ফোন আর কম্পিউটার, দুটোতেই একই Google অ্যাকাউন্ট দিয়ে এটা চালু করুন। একটাতে যোগ, বদল বা মুছলে অন্যটাতেও হয়ে যাবে (দুটোতেই ইন্টারনেট থাকলে এক মিনিটের মধ্যে)।',
+                              'Turn this on in the app on your phone and on your computer, with the same Google account. Whatever you add, change or delete on one appears on the other (within a minute when both are online).',
                             ),
                             style: const TextStyle(height: 1.45),
                           ),

@@ -396,7 +396,7 @@ class DriveSync extends ChangeNotifier {
     if (!enabled) {
       return tr(
         'বন্ধ আছে। ফোন আর কম্পিউটার দুটোতেই একই Google অ্যাকাউন্টে চালু করলে দুটোতে একই হিসাব থাকবে।',
-        'Off. Turn it on in the phone app and the Windows app with the same Google account to keep the same data on both.',
+        'Off. Turn it on on your phone and your computer with the same Google account to keep the same data on both.',
       );
     }
     final l = last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(last!)}, ${fmtTime(last!)}';
