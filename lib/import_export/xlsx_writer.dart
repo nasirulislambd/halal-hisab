@@ -3,8 +3,9 @@
 library;
 
 import 'dart:convert';
-import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
+
+import 'safe_inflate.dart' show deflateBytes;
 
 /// One cell. Use [XlsxCell.text], [XlsxCell.number], [XlsxCell.money] or [XlsxCell.date].
 class XlsxCell {
@@ -209,7 +210,7 @@ class XlsxWriter {
       final name = utf8.encode(e.key);
       final data = e.value;
       final crc = _crc32(data);
-      final comp = ZLibEncoder(raw: true, level: 6).convert(data);
+      final comp = deflateBytes(data, raw: true);
       final offset = out.length;
       final local = ByteData(30)
         ..setUint32(0, 0x04034b50, Endian.little)

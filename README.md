@@ -1,7 +1,7 @@
 # Halal Hisab
 
-A personal income and expense tracker for Android and Windows. No ads, not on the Play
-Store, and all data stays on your own devices (plus your own Google Drive, if you turn on
+A personal income and expense tracker for Android, Windows and the web (for the iPhone).
+No ads, not on the Play Store, and all data stays on your own devices (plus your own Google Drive, if you turn on
 backup or sync). Built with Flutter. The app is in English by default, with a full Bangla option.
 
 ## Install on a phone
@@ -39,10 +39,38 @@ new expense, **Ctrl+I** new income, **Ctrl+F** filter, **Esc** ends selecting. R
 backups are saved as files (with an **Open** button) instead of shared. The app lock can
 use **Windows Hello** (face, fingerprint or the Windows PIN).
 
+## Use on an iPhone (web version)
+
+The web version is the same app running in the browser, made for Safari on the iPhone (it
+also works in any modern browser). There is no server of ours behind it: the site only
+delivers the app's files, and the data is kept in the browser's own storage on that device.
+
+1. On the iPhone, open the web version's address in **Safari** (it is shown on the
+   GitHub Actions run, "Web version online", e.g. `https://halal-hisab.pages.dev`).
+2. Tap **Share** → **Add to Home Screen** → **Add**.
+3. **Always open it from the Home Screen icon**, not from a Safari tab. The Home Screen app
+   has its own storage, which iOS keeps (iOS can clear the data of a site used only in a
+   Safari tab after 7 days of Safari use without visiting it). Data in a Safari tab and in
+   the Home Screen app are separate.
+4. Turn on **⋯ → Sync phone & computer** (and/or Drive backup) with the same Google account
+   as the phone, so the data is also in your Drive.
+
+Notes:
+
+* It opens and works without internet (an offline copy of the app is kept on the device).
+  A new version is picked up automatically the next time it opens with internet.
+* The app lock is the PIN only (a web page cannot use Face ID).
+* Reports and backup files go to the iPhone's share sheet (Save to Files, AirDrop, apps)
+  or are downloaded (Files → Downloads).
+* Google sign-in: the first time, Google's page opens and comes back to the app. Google gives
+  a web page access for 1 hour at a time, so when it runs out the app quickly visits Google
+  again when it opens or comes back to the front (nothing to tap; the screen blinks once).
+* "Use from PC" is a feature of the Android app only (the web version cannot run a server).
+
 ## Sync between phone and computer
 
-**⋯ → Sync phone & computer**: turn it on in the phone app and in the Windows app, with
-the same Google account. Then both always have the same data: whatever is added, changed or
+**⋯ → Sync phone & computer**: turn it on in the phone app and in the Windows app (and in
+the web version on an iPhone, if you use it), with the same Google account. Then both always have the same data: whatever is added, changed or
 deleted on one appears on the other, within about a minute while both are online.
 
 * Both apps share one file in your Drive: `Halal Hisab Backup/halal_hisab_sync.json`.
@@ -200,9 +228,50 @@ for Google's answer, with PKCE), with the same `drive.file` scope, so it sees th
 data protection (DPAPI), readable only by the same Windows user. While the Google app is in
 **Testing** (not published), Google asks to sign in again every 7 days.
 
+### For the web version (Drive backup and sync on the iPhone)
+
+10. In the same project: **Clients** → **Create client** → type **Web application**, name
+    `Halal Hisab Web`.
+    * **Authorized JavaScript origins**: the web version's address, e.g.
+      `https://halal-hisab.pages.dev` (no `/` at the end).
+    * **Authorized redirect URIs**: the same address **with** `/` at the end, e.g.
+      `https://halal-hisab.pages.dev/`.
+    * **Create**, then copy the **Client ID** (a web app has no secret to keep).
+11. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository
+    variable**: `GOOGLE_WEB_CLIENT_ID` = the Client ID (a secret with that name works too).
+12. Build again. The app shows the exact address to register under **⋯ → Backup & restore**
+    when the Google setup does not match.
+
+The web version uses Google's sign-in for browser apps: the page goes to Google's sign-in
+page, and Google sends it back to the registered address with a short-lived (1 hour) token
+for the same `drive.file` scope, so it sees the same "Halal Hisab Backup" folder as the
+phone and the computer. No refresh token and no client secret exist in the web version.
+
 The backup is checked when the app is opened and when it is closed or sent to the
 background. Entries can only change while the app is open, so no change is ever missed.
 The last 10 backups are kept in Drive.
+
+## Putting the web version online (Cloudflare Pages, free)
+
+GitHub builds the web version with every push to `main` (job "Web version (iPhone)") and
+puts it on Cloudflare Pages, which is free and works with a private repository. One-time
+setup:
+
+1. Make a free account at https://dash.cloudflare.com (no domain needed).
+2. Copy the **Account ID** (Workers & Pages → Overview, right side; or the long id in the
+   dashboard's address).
+3. **My Profile → API Tokens → Create Token → Custom token**: permission
+   **Account → Cloudflare Pages → Edit**, then **Create** and copy the token.
+4. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+5. **Actions → Build APK and Windows app → Run workflow** (or push to `main`). The run shows
+   the address ("Web version online"), normally `https://halal-hisab.pages.dev`; if that
+   name is taken, Cloudflare adds a few letters. Use that exact address in the Google setup
+   (step 10 above). A different project name can be set with the repository variable
+   `CLOUDFLARE_PAGES_PROJECT`.
+
+Security headers (Content-Security-Policy and others) are in `web/_headers`: the page may
+only load its own files and talk to Google Drive / Google sign-in.
 
 ## Bulk import (CSV, Excel, PDF)
 
@@ -262,9 +331,9 @@ data, plus sample PDFs, into `tool/screens/`.
 | `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management and the category picker |
-| `backup/` | Google Drive backup: REST client (`drive_client.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart` |
+| `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
 | `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) |
-| `platform/` | `isDesktop` (phone app or Windows app) and opening a saved file |
+| `platform/` | `isDesktop` / `isWeb` / `isPhoneApp`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |
 | `import_export/` | JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
 | `l10n/` | Language (English/Bangla) and Bangla digits |
@@ -273,6 +342,14 @@ data, plus sample PDFs, into `tool/screens/`.
 | `pc_access/` | "Use from PC": the small local web server (`pc_server.dart`) and its phone screen (`pc_screen.dart`). The web page itself is `assets/web/index.html` (plain HTML/CSS/JS, no outside files) |
 | `report/` | PDF report: options screen, page drawing, a small PDF writer |
 | `utils/` | Money format (28,60,785), small calculator, dates |
+
+`web/` is the web version's page: `index.html` (loading screen, iOS Home Screen tags),
+`boot.js` (keeps Google's sign-in answer, registers the offline copy), `sw.js` (the offline
+copy; `tool/web_finish.py` fills in the file list after a build), `manifest.json` and icons,
+`_headers` (security headers for Cloudflare Pages). `web/sqlite3.wasm` and
+`web/sqflite_sw.js` are made by `dart run sqflite_common_ffi_web:setup` (not in git). To try
+it locally: `flutter build web --no-web-resources-cdn && python3 tool/web_finish.py build/web`,
+then serve `build/web` (e.g. `python3 -m http.server -d build/web 8090`).
 
 `test/` has tests for money formatting, the calculator, periods, the importers (with small
 synthetic CSV / Excel / PDF files in `test/fixtures/`), the Drive client and the "Use from PC"
@@ -291,6 +368,9 @@ server. `flutter test tool/pc_demo_test.dart` runs that server on this computer 
   `updated_at` time, and deletes leave a row in `tombstones`.
 * The Windows app uses the same database through `sqflite_common_ffi` (SQLite bundled with
   the app); on Android nothing extra is added to the APK (see `hooks:` in `pubspec.yaml`).
+* The web version uses the same database too: SQLite compiled to WebAssembly
+  (`sqflite_common_ffi_web`), running in a worker, with the file kept in the browser's
+  storage for the site (the "origin private file system", or IndexedDB in older browsers).
 
 ## The Windows app (for developers)
 

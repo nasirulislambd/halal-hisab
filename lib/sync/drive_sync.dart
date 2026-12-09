@@ -17,10 +17,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../backup/drive_client.dart';
+import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
 import '../utils/bn_date.dart';
+import '../utils/fnv.dart';
 import 'sync_data.dart';
 
 enum SyncOutcome { done, unchanged, off, needsSignIn, notConfigured, offline, failed, tooNew, needsChoice, busy }
@@ -181,6 +183,7 @@ class DriveSync extends ChangeNotifier {
     final client = _client(auth.token!);
     try {
       email = await client.userEmail();
+      WebAuth.rememberAccount(email);
       if (choice == null) {
         final (remote, _, _) = await _readRemote(client);
         final local = await state.db.exportSnapshot();
@@ -244,7 +247,8 @@ class DriveSync extends ChangeNotifier {
     DriveAuthStatus.notConfigured => SyncOutcome.notConfigured,
     DriveAuthStatus.offline => SyncOutcome.offline,
     DriveAuthStatus.needsConsent || DriveAuthStatus.canceled => SyncOutcome.needsSignIn,
-    DriveAuthStatus.busy => SyncOutcome.busy,
+    // web version: a quiet new sign-in comes soon; changes wait (no error).
+    DriveAuthStatus.busy || DriveAuthStatus.later => SyncOutcome.busy,
     _ => SyncOutcome.failed,
   };
 
@@ -274,14 +278,8 @@ class DriveSync extends ChangeNotifier {
     return (snap, found.first.id, found.length > 1 ? null : found.first.version);
   }
 
-  static String _hash(String s) {
-    var h = 0xcbf29ce484222325;
-    for (final b in utf8.encode(s)) {
-      h ^= b;
-      h = (h * 0x100000001b3) & 0x7FFFFFFFFFFFFFFF;
-    }
-    return h.toRadixString(16);
-  }
+  // FNV-1a, enough to notice "nothing changed since last time"
+  static String _hash(String s) => fnv1a63(s);
 
   /// Syncs now. Never shows anything unless [interactive] (then Google may ask to sign in).
   Future<SyncOutcome> syncNow({bool interactive = false}) async {
@@ -361,7 +359,7 @@ class DriveSync extends ChangeNotifier {
     var newVersion = version;
     var newId = id;
     if (changedThere) {
-      final by = isDesktop ? 'computer' : 'phone';
+      final by = isWeb ? 'web' : (isDesktop ? 'computer' : 'phone');
       final bytes = utf8.encode(merged.encode(by: by));
       if (newId == null) {
         final folder = await client.ensureFolder(knownId: await db.getMeta('drive_folder'));

@@ -89,28 +89,30 @@ class _LockSettingsCardState extends State<LockSettingsCard> {
             onChanged: _toggle,
           ),
           if (lock.enabled) ...[
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
+            // The web version has no fingerprint / Face ID (only the PIN).
+            if (!isWeb)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                    isDesktop
+                        ? tr('Windows Hello দিয়েও খোলা', 'Also unlock with Windows Hello')
+                        : tr('ফিঙ্গারপ্রিন্ট / ফোনের লক দিয়েও খোলা', 'Also unlock with fingerprint / phone lock'),
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
                   isDesktop
-                      ? tr('Windows Hello দিয়েও খোলা', 'Also unlock with Windows Hello')
-                      : tr('ফিঙ্গারপ্রিন্ট / ফোনের লক দিয়েও খোলা', 'Also unlock with fingerprint / phone lock'),
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(
-                isDesktop
-                    ? (_deviceCan
-                          ? tr('কম্পিউটারের ফেস, ফিঙ্গারপ্রিন্ট বা Windows PIN।',
-                              'The computer\'s face, fingerprint or Windows PIN.')
-                          : tr('আগে Windows Settings → Accounts → Sign-in options-এ Windows Hello চালু করুন।',
-                              'Set up Windows Hello first (Windows Settings → Accounts → Sign-in options).'))
-                    : _deviceCan
-                    ? tr('ফোনের ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের নিজের PIN/প্যাটার্ন।',
-                        'The phone\'s fingerprint, face, or its own PIN / pattern.')
-                    : tr('আগে ফোনের সেটিংসে স্ক্রিন লক চালু করুন।', 'Set a screen lock in the phone\'s settings first.'),
+                      ? (_deviceCan
+                            ? tr('কম্পিউটারের ফেস, ফিঙ্গারপ্রিন্ট বা Windows PIN।',
+                                'The computer\'s face, fingerprint or Windows PIN.')
+                            : tr('আগে Windows Settings → Accounts → Sign-in options-এ Windows Hello চালু করুন।',
+                                'Set up Windows Hello first (Windows Settings → Accounts → Sign-in options).'))
+                      : _deviceCan
+                      ? tr('ফোনের ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের নিজের PIN/প্যাটার্ন।',
+                          'The phone\'s fingerprint, face, or its own PIN / pattern.')
+                      : tr('আগে ফোনের সেটিংসে স্ক্রিন লক চালু করুন।', 'Set a screen lock in the phone\'s settings first.'),
+                ),
+                value: lock.useDevice && _deviceCan,
+                onChanged: _deviceCan ? _toggleDevice : null,
               ),
-              value: lock.useDevice && _deviceCan,
-              onChanged: _deviceCan ? _toggleDevice : null,
-            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.password_rounded),
@@ -120,8 +122,11 @@ class _LockSettingsCardState extends State<LockSettingsCard> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8, right: 8),
               child: Text(
-                tr('পাসওয়ার্ড ভুলে গেলে ফিঙ্গারপ্রিন্ট/ফোনের লক দিয়ে খুলে নতুন পাসওয়ার্ড দিন। দুটোই না থাকলে অ্যাপ খোলা যাবে না, তাই পাসওয়ার্ড মনে রাখুন।',
-                    'Forgot the password? Unlock with fingerprint / phone lock and set a new one. Without both, the app cannot be opened, so keep the password safe.'),
+                isWeb
+                    ? tr('পাসওয়ার্ড ভুলে গেলে এই ওয়েব অ্যাপ খোলা যাবে না, তাই পাসওয়ার্ড মনে রাখুন। (তখন ব্রাউজারের সেটিংসে এই সাইটের ডাটা মুছে আবার Drive সিঙ্ক চালু করলে হিসাব ফিরে আসে।)',
+                        'Forgot the password? This web app cannot be opened then, so keep the password safe. (Clearing this site\'s data in the browser settings and turning Drive sync on again brings the data back.)')
+                    : tr('পাসওয়ার্ড ভুলে গেলে ফিঙ্গারপ্রিন্ট/ফোনের লক দিয়ে খুলে নতুন পাসওয়ার্ড দিন। দুটোই না থাকলে অ্যাপ খোলা যাবে না, তাই পাসওয়ার্ড মনে রাখুন।',
+                        'Forgot the password? Unlock with fingerprint / phone lock and set a new one. Without both, the app cannot be opened, so keep the password safe.'),
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5, height: 1.4),
               ),
             ),

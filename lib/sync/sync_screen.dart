@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../backup/desktop_auth.dart';
+import '../backup/desktop_auth_any.dart';
 import '../backup/sign_in_wait.dart';
+import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
@@ -11,7 +12,10 @@ import 'drive_sync.dart';
 
 /// "Sync phone & computer": one switch, the state, and "Sync now".
 class SyncScreen extends StatefulWidget {
-  const SyncScreen({super.key});
+  const SyncScreen({super.key, this.resume});
+
+  /// Web version, back from Google's sign-in page: "sync_on" or "sync_now" to carry on.
+  final String? resume;
 
   @override
   State<SyncScreen> createState() => _SyncScreenState();
@@ -21,6 +25,25 @@ class _SyncScreenState extends State<SyncScreen> {
   bool working = false;
 
   DriveSync get sync => DriveSync.of(AppScope.read(context));
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.resume;
+    if (r == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final err = WebAuth.resumeError;
+      WebAuth.resumeError = null;
+      if (err != null) {
+        // Google's page was closed, or the Drive box was not ticked.
+        _setupHelp(notConfigured: false, detail: err == 'access_denied' || err == 'no_drive' ? null : err);
+        return;
+      }
+      if (r == 'sync_on' && !sync.enabled) _toggle(true);
+      if (r == 'sync_now') _syncNow();
+    });
+  }
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
@@ -60,12 +83,12 @@ class _SyncScreenState extends State<SyncScreen> {
       }
       return;
     }
-    var (o, msg, counts) = await withGoogleSignIn(context, () => s.enable());
+    var (o, msg, counts) = await withGoogleSignIn(context, () => s.enable(), webResume: 'sync_on');
     if (!mounted) return;
     if (o == SyncOutcome.needsChoice && counts != null) {
       final choice = await _askFirstSync(counts.$1, counts.$2);
       if (choice == null || !mounted) return;
-      (o, msg, _) = await withGoogleSignIn(context, () => s.enable(choice: choice));
+      (o, msg, _) = await withGoogleSignIn(context, () => s.enable(choice: choice), webResume: 'sync_on');
       if (!mounted) return;
     }
     if (o == SyncOutcome.notConfigured || (o == SyncOutcome.needsSignIn && msg != null)) {
@@ -77,7 +100,7 @@ class _SyncScreenState extends State<SyncScreen> {
   });
 
   Future<void> _syncNow() => _run(() async {
-    final o = await withGoogleSignIn(context, () => sync.syncNow(interactive: true));
+    final o = await withGoogleSignIn(context, () => sync.syncNow(interactive: true), webResume: 'sync_now');
     if (!mounted) return;
     if (o == SyncOutcome.notConfigured) {
       await _setupHelp(notConfigured: true, detail: sync.lastError);
@@ -89,7 +112,11 @@ class _SyncScreenState extends State<SyncScreen> {
 
   /// Both this device and Drive already have different entries.
   Future<FirstSyncChoice?> _askFirstSync(int here, int there) {
-    final where = isDesktop ? tr('এই কম্পিউটারে', 'This computer') : tr('এই ফোনে', 'This phone');
+    final where = isWeb
+        ? tr('এখানে (ওয়েব ভার্সনে)', 'This web version')
+        : isDesktop
+        ? tr('এই কম্পিউটারে', 'This computer')
+        : tr('এই ফোনে', 'This phone');
     return showDialog<FirstSyncChoice>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -124,7 +151,17 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Future<void> _setupHelp({required bool notConfigured, String? detail}) {
-    final text = isDesktop
+    final text = isWeb
+        ? (notConfigured
+              ? tr(
+                  'ওয়েব ভার্সনের জন্য Google সেটআপ এখনো শেষ হয়নি (Google Cloud-এ "Web application" OAuth client)। সেটআপ হলে পাতাটা আবার খুলুন।',
+                  'Google setup for the web version is not finished yet (a "Web application" OAuth client in Google Cloud). Open the page again after the setup.',
+                )
+              : tr(
+                  'Google অনুমতি দেয়নি। আবার চেষ্টা করুন এবং Google-এর পাতায় Drive-এর অনুমতির ঘরে টিক দিন।',
+                  'Google did not give the permission. Try again and tick the Drive permission on Google\'s page.',
+                ))
+        : isDesktop
         ? (notConfigured
               ? tr(
                   'কম্পিউটারের অ্যাপের জন্য Google সেটআপ এখনো শেষ হয়নি (Google Cloud-এ "Desktop app" OAuth client)। সেটআপ হলে নতুন ভার্সন নামিয়ে নিন।',
@@ -217,8 +254,8 @@ class _SyncScreenState extends State<SyncScreen> {
                           const SizedBox(height: 6),
                           Text(
                             tr(
-                              'ফোন আর কম্পিউটার, দুটোতেই একই Google অ্যাকাউন্ট দিয়ে এটা চালু করুন। একটাতে যোগ, বদল বা মুছলে অন্যটাতেও হয়ে যাবে (দুটোতেই ইন্টারনেট থাকলে এক মিনিটের মধ্যে)।',
-                              'Turn this on in the app on your phone and on your computer, with the same Google account. Whatever you add, change or delete on one appears on the other (within a minute when both are online).',
+                              'ফোন আর কম্পিউটার (আর চাইলে iPhone-এর ওয়েব ভার্সন), সবগুলোতে একই Google অ্যাকাউন্ট দিয়ে এটা চালু করুন। একটাতে যোগ, বদল বা মুছলে অন্যগুলোতেও হয়ে যাবে (ইন্টারনেট থাকলে এক মিনিটের মধ্যে)।',
+                              'Turn this on in the app on your phone and on your computer (and in the web version on an iPhone, if you use it), with the same Google account. Whatever you add, change or delete on one appears on the others (within a minute when they are online).',
                             ),
                             style: const TextStyle(height: 1.45),
                           ),
@@ -317,7 +354,7 @@ class _SyncScreenState extends State<SyncScreen> {
                   ],
                 ),
               ),
-              if (isDesktop && !DesktopAuth.configured)
+              if ((isDesktop && !DesktopAuth.configured) || (isWeb && !WebAuth.configured))
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
                   child: Text(

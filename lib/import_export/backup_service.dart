@@ -1,10 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../l10n/lang.dart';
+import '../platform/files.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -114,14 +111,6 @@ class BackupService {
 
   String jsonFileName() => 'halal_hisab_backup_${_stamp(DateTime.now())}.json';
   String csvFileName() => 'halal_hisab_${_stamp(DateTime.now())}.csv';
-
-  /// Writes a temporary file for sharing.
-  Future<File> writeTemp(String name, String content) async {
-    final dir = await getTemporaryDirectory();
-    final f = File(p.join(dir.path, name));
-    await f.writeAsString(content, flush: true);
-    return f;
-  }
 
   Future<void> markExported() => state.db.setMeta('last_export', DateTime.now().toIso8601String());
 
@@ -285,9 +274,8 @@ class BackupService {
     final db = state.db;
 
     if (mode == ImportMode.replace) {
-      // Before deleting everything, keep a safety backup inside the phone
-      final dir = await getApplicationDocumentsDirectory();
-      await File(p.join(dir.path, 'auto_backup_before_restore.json')).writeAsString(exportJson());
+      // Before deleting everything, keep a safety backup inside the app's own storage
+      await keepSafetyCopy('auto_backup_before_restore.json', exportJson());
       await db.deleteAll();
       await state.reload();
     }

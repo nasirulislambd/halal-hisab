@@ -8,6 +8,7 @@ import '../entry/entry_sheet.dart';
 import '../filters/filter_banner.dart';
 import '../filters/filter_sheet.dart';
 import '../filters/period_bar.dart';
+import '../backup/web_auth.dart';
 import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
 import '../pc_access/pc_screen.dart';
@@ -142,6 +143,26 @@ class _SelectionAndTabs extends StatefulWidget {
 
 class _SelectionAndTabsState extends State<_SelectionAndTabs> {
   TabController? _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    // Web version, just back from Google's sign-in page: open the page that asked for it,
+    // which carries on (turning sync on, a backup…).
+    if (isWeb) WidgetsBinding.instance.addPostFrameCallback((_) => _openResumed());
+  }
+
+  void _openResumed() {
+    final r = WebAuth.resume.value;
+    WebAuth.resume.value = null;
+    if (r == null || !mounted) return;
+    final Widget? page = r.startsWith('sync_')
+        ? SyncScreen(resume: r)
+        : r.startsWith('backup_')
+        ? BackupScreen(resume: r)
+        : null;
+    if (page != null) Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
 
   @override
   void didChangeDependencies() {
@@ -350,8 +371,9 @@ class _Header extends StatelessWidget {
         item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
         item('sync', Icons.sync_rounded, tr('ফোন ও কম্পিউটারে সিঙ্ক', 'Sync phone & computer')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
-        // The Windows app has everything itself; "Use from PC" is for the phone.
-        if (!isDesktop) item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
+        // The Windows app has everything itself; "Use from PC" is for the Android phone app
+        // (the web version cannot run a server for the computer).
+        if (isPhoneApp) item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
       ],
     );

@@ -1,13 +1,13 @@
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'app.dart';
 import 'backup/drive_backup.dart';
+import 'backup/web_auth.dart';
 import 'data/database.dart';
 import 'pc_access/pc_server.dart';
+import 'platform/db_setup.dart';
 import 'platform/platform.dart';
 import 'security/app_lock.dart';
 import 'state/app_state.dart';
@@ -20,14 +20,15 @@ AppLifecycleListener? exitListener;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (isDesktop) {
-    // The Windows app: SQLite through FFI, the database in the user's own app data
-    // folder (%APPDATA%\com.nasirulislam\Halal Hisab).
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    await databaseFactory.setDatabasesPath((await getApplicationSupportDirectory()).path);
-  }
+  // Windows app: SQLite through FFI; web version: SQLite in the browser (see db_setup).
+  await setUpDatabaseFactory();
+  // Web version: the app may have just come back from Google's sign-in page.
+  WebAuth.takeRedirectResult();
   final db = await AppDatabase.open();
+  // Web version: Drive's 1-hour sign-in ran out and backup or sync is on: get a new one
+  // first (the page goes to Google and comes straight back, nothing to tap).
+  Future<bool> driveInUse() async => await db.getMeta('sync_on') == '1' || await db.getMeta('drive_on') == '1';
+  if (isWeb && await driveInUse() && WebAuth.refreshSilentlyIfNeeded()) return;
   final state = AppState(db);
   await state.loadSettings();
   await state.load();
@@ -36,17 +37,20 @@ Future<void> main() async {
   await lock.load();
   // Computer app: also locks after a few minutes without use and when Windows is locked.
   if (isDesktop) lock.startDesktopAutoLock();
+  // Backup and sync settings are read before the app shows, so a page that opens straight
+  // away (the web version coming back from Google's sign-in) never sees them half-loaded.
+  final backup = DriveBackup.of(state);
+  await backup.load();
+  final sync = DriveSync.of(state);
+  await sync.load();
   runApp(HalalHisabApp(state: state));
 
   // Automatic Google Drive backup (only if the user turned it on): checked a few
   // seconds after start, and whenever the app goes to the background or comes back.
-  final backup = DriveBackup.of(state);
-  await backup.load();
   backupLifecycleListener = AppLifecycleListener(onHide: () => backup.runIfDue(), onResume: () => backup.runIfDue());
 
-  // Google Drive sync between the phone app and the Windows app (only if turned on).
-  final sync = DriveSync.of(state);
-  await sync.load();
+  // Google Drive sync between the phone app, the Windows app and the web version (only if
+  // turned on).
   if (isDesktop) {
     // Closing the window sends changes that are still waiting first (a few seconds at most).
     exitListener = AppLifecycleListener(
@@ -57,7 +61,7 @@ Future<void> main() async {
     );
   }
 
-  // "Use from PC" (phone only): listens while the app is open (if its switch is on), and
+  // "Use from PC" (Android phone app only): listens while the app is open (if its switch is on), and
   // keeps running in the background only while a computer is connected.
   final pc = PcServer.of(state);
   // On screen or not. (onStateChange, because coming back after the screen was
@@ -70,16 +74,23 @@ Future<void> main() async {
       visible = now;
       if (now) {
         lock.appShown();
-        if (!isDesktop) pc.appShown();
-        sync.appShown();
+        if (isPhoneApp) pc.appShown();
+        if (isWeb) {
+          // Web version: a new Drive sign-in first if the old one ran out (see above).
+          driveInUse().then((inUse) {
+            if (!inUse || !WebAuth.refreshSilentlyIfNeeded()) sync.appShown();
+          });
+        } else {
+          sync.appShown();
+        }
       } else {
         lock.appHidden();
-        if (!isDesktop) pc.appHidden();
+        if (isPhoneApp) pc.appHidden();
         sync.appHidden();
       }
     },
   );
-  if (!isDesktop) await pc.restore();
+  if (isPhoneApp) await pc.restore();
   Future.delayed(const Duration(seconds: 2), () => sync.check());
   Future.delayed(const Duration(seconds: 4), () => backup.runIfDue());
 }

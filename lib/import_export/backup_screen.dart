@@ -1,15 +1,15 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../backup/drive_backup.dart';
 import '../backup/drive_client.dart';
 import '../backup/sign_in_wait.dart';
+import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
+import '../platform/files.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -23,7 +23,11 @@ import 'table_import.dart';
 
 /// Google Drive auto backup, saving/sharing backup files, and restore / bulk import.
 class BackupScreen extends StatefulWidget {
-  const BackupScreen({super.key});
+  const BackupScreen({super.key, this.resume});
+
+  /// Web version, back from Google's sign-in page: "backup_on", "backup_now" or
+  /// "backup_restore" to carry on.
+  final String? resume;
 
   @override
   State<BackupScreen> createState() => _BackupScreenState();
@@ -39,6 +43,21 @@ class _BackupScreenState extends State<BackupScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final r = widget.resume;
+      if (r != null) {
+        final err = WebAuth.resumeError;
+        WebAuth.resumeError = null;
+        if (err != null) {
+          // Google's page was closed, or the Drive box was not ticked.
+          _googleSetupHelp(notConfigured: false, detail: err == 'access_denied' || err == 'no_drive' ? null : err);
+        } else if (r == 'backup_on' && !drive.settings.enabled) {
+          _toggleDrive(true);
+        } else if (r == 'backup_now') {
+          _backupNow();
+        } else if (r == 'backup_restore') {
+          _restoreFromDrive();
+        }
+      }
       final l = await svc.lastExport();
       if (mounted) setState(() => last = l);
     });
@@ -63,11 +82,11 @@ class _BackupScreenState extends State<BackupScreen> {
     final name = csv ? s.csvFileName() : s.jsonFileName();
     // A BOM at the start makes Excel show Bangla text correctly
     final bytes = Uint8List.fromList(utf8.encode(csv ? '﻿$content' : content));
-    final saved = await FilePicker.saveFile(
+    final saved = await saveFile(
+      name,
+      bytes,
+      csv ? 'text/csv' : 'application/json',
       dialogTitle: tr('কোথায় সেভ করবেন?', 'Where to save?'),
-      fileName: name,
-      bytes: bytes,
-      mimeType: csv ? 'text/csv' : 'application/json',
     );
     if (saved == null) return;
     if (!csv) await s.markExported();
@@ -80,9 +99,13 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _share({required bool csv}) => _run(() async {
     final s = svc;
     final content = csv ? '﻿${s.exportCsv()}' : s.exportJson();
-    final file = await s.writeTemp(csv ? s.csvFileName() : s.jsonFileName(), content);
-    await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path)], subject: tr('হালাল হিসাব ব্যাকআপ', 'Halal Hisab backup')),
+    // Web version: the browser allows sharing only straight after the tap, so nothing
+    // is awaited before this.
+    await shareFile(
+      csv ? s.csvFileName() : s.jsonFileName(),
+      Uint8List.fromList(utf8.encode(content)),
+      csv ? 'text/csv' : 'application/json',
+      subject: tr('হালাল হিসাব ব্যাকআপ', 'Halal Hisab backup'),
     );
     if (!csv) await s.markExported();
     final l = await s.lastExport();
@@ -176,7 +199,7 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _toggleDrive(bool on) => _run(() async {
     final d = drive;
     if (on) {
-      final (o, msg) = await withGoogleSignIn(context, d.enable);
+      final (o, msg) = await withGoogleSignIn(context, d.enable, webResume: 'backup_on');
       if (!mounted) return;
       if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
         await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: msg);
@@ -240,19 +263,38 @@ class _BackupScreenState extends State<BackupScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                notConfigured
-                    ? tr(
-                        'Google এই অ্যাপটি চিনতে পারছে না। Google Cloud-এ একবার "Halal Hisab" প্রজেক্টে Android client তৈরি করতে হবে, নিচের প্যাকেজ নাম ও SHA-1 দিয়ে।',
-                        'Google does not recognise this app yet. Create an Android client once in the "Halal Hisab" Google Cloud project, with the package name and SHA-1 below.',
-                      )
-                    : tr(
-                        'অ্যাকাউন্ট বেছে নেওয়ার পরও এটা দেখালে Google Cloud সেটআপ এখনো শেষ হয়নি বা মিলছে না। দেখে নিন: Google Drive API চালু আছে, Audience-এ "Publish app" করা, আর Android client-এ নিচের প্যাকেজ নাম ও SHA-1 হুবহু আছে।',
-                        'If you did choose an account, the Google Cloud setup is not finished or does not match. Check that the Google Drive API is enabled, the app is published (Audience → Publish app), and the Android client has exactly this package name and SHA-1.',
-                      ),
-              ),
-              copyRow(ctx, tr('প্যাকেজ নাম', 'Package name'), _package),
-              copyRow(ctx, 'SHA-1', _sha1),
+              if (isWeb) ...[
+                Text(
+                  notConfigured
+                      ? tr(
+                          'ওয়েব ভার্সনের জন্য Google সেটআপ এখনো শেষ হয়নি। Google Cloud-এর "Halal Hisab" প্রজেক্টে একবার "Web application" OAuth client তৈরি করতে হবে, নিচের ঠিকানা দিয়ে।',
+                          'Google setup for the web version is not finished yet. Create a "Web application" OAuth client once in the "Halal Hisab" Google Cloud project, with the address below.',
+                        )
+                      : tr(
+                          'Google অনুমতি দেয়নি। আবার চেষ্টা করুন এবং Google-এর পাতায় Drive-এর অনুমতির ঘরে টিক দিন। তারপরও না হলে দেখে নিন "Web application" client-এ নিচের ঠিকানাটা হুবহু আছে।',
+                          'Google did not give the permission. Try again and tick the Drive permission on Google\'s page. If it still fails, check that the "Web application" client has exactly the address below.',
+                        ),
+                ),
+                copyRow(
+                  ctx,
+                  tr('ঠিকানা (origin ও redirect URI)', 'Address (origin and redirect URI)'),
+                  WebAuth.redirectUri,
+                ),
+              ] else ...[
+                Text(
+                  notConfigured
+                      ? tr(
+                          'Google এই অ্যাপটি চিনতে পারছে না। Google Cloud-এ একবার "Halal Hisab" প্রজেক্টে Android client তৈরি করতে হবে, নিচের প্যাকেজ নাম ও SHA-1 দিয়ে।',
+                          'Google does not recognise this app yet. Create an Android client once in the "Halal Hisab" Google Cloud project, with the package name and SHA-1 below.',
+                        )
+                      : tr(
+                          'অ্যাকাউন্ট বেছে নেওয়ার পরও এটা দেখালে Google Cloud সেটআপ এখনো শেষ হয়নি বা মিলছে না। দেখে নিন: Google Drive API চালু আছে, Audience-এ "Publish app" করা, আর Android client-এ নিচের প্যাকেজ নাম ও SHA-1 হুবহু আছে।',
+                          'If you did choose an account, the Google Cloud setup is not finished or does not match. Check that the Google Drive API is enabled, the app is published (Audience → Publish app), and the Android client has exactly this package name and SHA-1.',
+                        ),
+                ),
+                copyRow(ctx, tr('প্যাকেজ নাম', 'Package name'), _package),
+                copyRow(ctx, 'SHA-1', _sha1),
+              ],
               if (detail != null && detail.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -272,7 +314,11 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _backupNow() => _run(() async {
-    final o = await withGoogleSignIn(context, () => drive.runIfDue(force: true, interactive: true));
+    final o = await withGoogleSignIn(
+      context,
+      () => drive.runIfDue(force: true, interactive: true),
+      webResume: 'backup_now',
+    );
     if (!mounted) return;
     if (o == BackupOutcome.notConfigured || o == BackupOutcome.needsSignIn) {
       await _googleSetupHelp(notConfigured: o == BackupOutcome.notConfigured, detail: drive.settings.lastError);
@@ -283,7 +329,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _restoreFromDrive() async {
     (List<DriveFile>, DriveClient)? found;
-    await _run(() async => found = await withGoogleSignIn(context, drive.listBackups));
+    await _run(() async => found = await withGoogleSignIn(context, drive.listBackups, webResume: 'backup_restore'));
     if (!mounted) return;
     if (found == null) {
       _snack(tr('Google Drive-এ ঢোকা যায়নি', 'Could not open Google Drive'));
@@ -384,7 +430,9 @@ class _BackupScreenState extends State<BackupScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isDesktop
+                          isWeb
+                              ? tr('আপনার ডাটা এই ব্রাউজারে আছে', 'Your data stays in this browser')
+                              : isDesktop
                               ? tr('আপনার ডাটা এই কম্পিউটারে আছে', 'Your data stays on this computer')
                               : tr('আপনার ডাটা শুধু এই ফোনে আছে', 'Your data stays on this phone'),
                           style: text.titleMedium,
@@ -394,10 +442,10 @@ class _BackupScreenState extends State<BackupScreen> {
                           tr(
                             'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি।\n'
                                 'শেষ ফাইল ব্যাকআপ: $lastText\n'
-                                '${isDesktop ? 'কম্পিউটার' : 'ফোন'} হারালে বা বদলালে যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
+                                '${isWeb ? 'ফোন হারালে বা ব্রাউজারের ডাটা মুছে গেলে' : isDesktop ? 'কম্পিউটার হারালে বা বদলালে' : 'ফোন হারালে বা বদলালে'} যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
                             '${state.allTransactions.length} transactions, ${state.categories.length} categories.\n'
                                 'Last file backup: $lastText\n'
-                                'So nothing is lost if the ${isDesktop ? 'computer' : 'phone'} is lost or replaced, keep Google Drive backup on.',
+                                'So nothing is lost if the ${isWeb ? 'phone is lost or the browser data is cleared' : isDesktop ? 'computer is lost or replaced' : 'phone is lost or replaced'}, keep Google Drive backup on.',
                           ),
                           style: const TextStyle(height: 1.45),
                         ),

@@ -1,6 +1,6 @@
-import 'dart:io' show ZLibDecoder;
-import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'zlib_io.dart' if (dart.library.js_interop) 'zlib_web.dart' as z;
 
 /// Unpacks zlib / deflate data (inside .xlsx and .pdf files) with a size limit, so a
 /// tiny file that unpacks to gigabytes (a "zip bomb") cannot freeze or crash the app.
@@ -13,33 +13,8 @@ class InflateTooBig implements Exception {
 
 /// [raw]: deflate without the zlib header (zip / xlsx). [lenient]: on damaged data
 /// keep what could be read instead of failing (PDF streams).
-Uint8List inflateCapped(Uint8List data, {bool raw = false, bool lenient = false, int max = maxInflatedBytes}) {
-  final out = _CappedSink(max);
-  try {
-    final sink = ZLibDecoder(raw: raw).startChunkedConversion(out);
-    for (var i = 0; i < data.length; i += 16384) {
-      sink.add(Uint8List.sublistView(data, i, math.min(data.length, i + 16384)));
-    }
-    sink.close();
-  } on InflateTooBig {
-    rethrow;
-  } catch (_) {
-    if (!lenient) rethrow;
-  }
-  return out.builder.takeBytes();
-}
+Uint8List inflateCapped(Uint8List data, {bool raw = false, bool lenient = false, int max = maxInflatedBytes}) =>
+    z.inflate(data, raw: raw, lenient: lenient, max: max, tooBig: InflateTooBig.new);
 
-class _CappedSink implements Sink<List<int>> {
-  _CappedSink(this.max);
-  final int max;
-  final builder = BytesBuilder(copy: false);
-
-  @override
-  void add(List<int> data) {
-    if (builder.length + data.length > max) throw InflateTooBig();
-    builder.add(data);
-  }
-
-  @override
-  void close() {}
-}
+/// Packs data with deflate ([raw]: without the zlib header, as inside zip / xlsx files).
+Uint8List deflateBytes(List<int> data, {bool raw = false, int level = 6}) => z.deflate(data, raw: raw, level: level);

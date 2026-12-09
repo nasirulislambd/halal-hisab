@@ -86,7 +86,7 @@ class SettingsScreen extends StatelessWidget {
                     'The app goes online only when Drive backup or sync is on, and only to your own Drive. No ads or tracking.',
                   ),
                 ),
-                if (!isDesktop)
+                if (isPhoneApp)
                   _point(
                     context,
                     Icons.computer_rounded,
@@ -99,7 +99,9 @@ class SettingsScreen extends StatelessWidget {
                 _point(
                   context,
                   isDesktop ? Icons.computer_rounded : Icons.phone_android_rounded,
-                  isDesktop
+                  isWeb
+                      ? tr('সব হিসাব এই ডিভাইসের ব্রাউজারে', 'All data stays in this browser on this device')
+                      : isDesktop
                       ? tr('সব হিসাব এই কম্পিউটারে', 'All data stays on this computer')
                       : tr('সব হিসাব শুধু এই ফোনে', 'All data stays on this phone'),
                   tr(
