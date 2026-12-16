@@ -394,7 +394,22 @@ The APK is written to `build\app\outputs\flutter-apk\app-release.apk`.
 
 ### Signing key
 
-Every APK (GitHub and PC) is signed with `android/app/halal_hisab_shared.jks`. With the same
-key, a new version installs over the old one and keeps the data, and Google Drive sign-in
-keeps working (its SHA-1 is registered in Google Cloud). The key is stored in this private
-repository, so **never make the repository public**.
+Every official APK is signed with one shared key. With the same key, a new version installs
+over the old one and keeps the data, and Google Drive sign-in keeps working (its SHA-1 is
+registered in Google Cloud). The key is **not** in this repository:
+
+* GitHub Actions reads it from the repository secrets `ANDROID_KEYSTORE_BASE64` (the key file
+  as base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+  A push to `main` fails if they are missing; a pull request without them builds with
+  Android's debug key.
+* To sign on your own computer, create `android/key.properties` (git-ignored):
+
+  ```
+  storeFile=app/halal_hisab_shared.jks
+  storePassword=...
+  keyAlias=***REMOVED***
+  keyPassword=...
+  ```
+
+  and put the key file at that path (`*.jks` is git-ignored too). Without it the build
+  uses the debug key, which installs only on a phone without the official app.

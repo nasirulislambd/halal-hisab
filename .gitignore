@@ -21,11 +21,15 @@ android/app/release
 *.apk
 *.aab
 
-# Signing keys never go into the repo (except the shared key below)
+# Signing keys never go into the repo
 android/key.properties
 *.jks
-!android/app/halal_hisab_shared.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
 
 # Personal data
 *.csv

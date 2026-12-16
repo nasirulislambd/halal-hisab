@@ -32,9 +32,10 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
-      # The signing key: from the ANDROID_KEYSTORE_* repository secrets when they are set
-      # (needed once the repository is public and the key file is gone from it). Without
-      # them the key file in android/app is used (see android/app/build.gradle.kts).
+      # The signing key comes only from the ANDROID_KEYSTORE_* repository secrets (the key
+      # file is never in the repository). A release from main must be signed with it, or
+      # the new APK would not install over the old one; pull requests without the secrets
+      # (for example from someone else's copy) build with Android's debug key.
       - name: Signing key from secrets
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -43,8 +44,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "No ANDROID_KEYSTORE_BASE64 secret: using the key file in the repository (if any)."
-            exit 0
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              echo "::warning title=Signing key::ANDROID_KEYSTORE_BASE64 secret is missing: this test APK uses the debug key and will not install over the real app."
+              exit 0
+            fi
+            echo "::error title=Signing key::ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD repository secrets are needed to publish a release (see SECURITY.md)."
+            exit 1
           fi
           KS="$RUNNER_TEMP/halal_hisab.jks"
           echo "$KEYSTORE_B64" | base64 -d > "$KS"

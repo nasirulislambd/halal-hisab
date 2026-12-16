@@ -30,20 +30,12 @@ Limits worth knowing:
 
 ## Before making the repository public
 
-1. **Android signing key.** `android/app/halal_hisab_shared.jks` and its password are in the
-   repository and in its history. Anyone with them could sign an app that installs as an
-   "update" over Halal Hisab. Before going public:
-   * add these repository secrets (Settings -> Secrets and variables -> Actions):
-     `ANDROID_KEYSTORE_BASE64` (the .jks file as base64), `ANDROID_KEYSTORE_PASSWORD`,
-     `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`;
-   * delete the .jks file and the fallback password lines in `android/app/build.gradle.kts`;
-   * publish without the old history (a new repository from a single fresh commit, or
-     history rewritten with `git filter-repo`), because deleting the file in a new commit
-     keeps it in the old ones.
+1. **Android signing key.** Done: the key file and its password are no longer in the
+   repository or its history. CI reads the key from the `ANDROID_KEYSTORE_*` repository
+   secrets (see the README), and the key's password was changed when it moved there.
 2. **Google Cloud.** Finish the OAuth consent screen (Branding) and Publish, so others can use
    Drive backup. The desktop OAuth client secret stays in the repository secrets; Google does
    not treat a desktop app's secret as confidential, so it being inside the .exe is expected.
 3. **Personal data.** Check that no real bank statement, export or screenshot with real
    amounts is in the repository or its history (test fixtures are made-up data).
-   Commits show the author's e-mail address; use the GitHub `noreply` address if that should
-   stay private.
+   Commits use the GitHub `noreply` address, so no personal e-mail address is shown.
