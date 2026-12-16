@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/lang.dart';
+import '../platform/platform.dart';
 import '../widgets/glass.dart';
 import 'app_lock.dart';
 import 'lock_screen.dart';
@@ -90,10 +91,19 @@ class _LockSettingsCardState extends State<LockSettingsCard> {
           if (lock.enabled) ...[
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(tr('ফিঙ্গারপ্রিন্ট / ফোনের লক দিয়েও খোলা', 'Also unlock with fingerprint / phone lock'),
+              title: Text(
+                  isDesktop
+                      ? tr('Windows Hello দিয়েও খোলা', 'Also unlock with Windows Hello')
+                      : tr('ফিঙ্গারপ্রিন্ট / ফোনের লক দিয়েও খোলা', 'Also unlock with fingerprint / phone lock'),
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
-                _deviceCan
+                isDesktop
+                    ? (_deviceCan
+                          ? tr('কম্পিউটারের ফেস, ফিঙ্গারপ্রিন্ট বা Windows PIN।',
+                              'The computer\'s face, fingerprint or Windows PIN.')
+                          : tr('আগে Windows Settings → Accounts → Sign-in options-এ Windows Hello চালু করুন।',
+                              'Set up Windows Hello first (Windows Settings → Accounts → Sign-in options).'))
+                    : _deviceCan
                     ? tr('ফোনের ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের নিজের PIN/প্যাটার্ন।',
                         'The phone\'s fingerprint, face, or its own PIN / pattern.')
                     : tr('আগে ফোনের সেটিংসে স্ক্রিন লক চালু করুন।', 'Set a screen lock in the phone\'s settings first.'),

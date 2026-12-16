@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -27,6 +28,10 @@ class AppLock extends ChangeNotifier {
 
   /// The app locks again after it has been in the background this long.
   static const relockAfter = Duration(minutes: 1);
+
+  /// Computer app: locks after this long without a mouse or keyboard touch, even while
+  /// the window stays open (a computer is often left on with the app in the back).
+  static const idleLockAfter = Duration(minutes: 5);
 
   static const minLength = 4, maxLength = 8;
 
@@ -165,8 +170,56 @@ class AppLock extends ChangeNotifier {
 
   // ---------------- locking ----------------
 
+  /// Locks at once (if the lock is on).
+  void lockNow() {
+    if (!_enabled || _locked) return;
+    _locked = true;
+    notifyListeners();
+  }
+
+  // ---------------- computer app: idle and Windows lock ----------------
+
+  DateTime _lastActivity = DateTime.now();
+  Timer? _idleTimer;
+
+  /// A mouse move, click, scroll or key press in the app.
+  void activity() => _lastActivity = DateTime.now();
+
+  /// Computer app only: lock after [idleLockAfter] without use, and as soon as Windows
+  /// itself is locked (Windows key + L, sleep, switching user). The window reports that
+  /// with "sessionLocked" on the lock channel.
+  void startDesktopAutoLock({Duration check = const Duration(seconds: 15)}) {
+    _lastActivity = DateTime.now();
+    _idleTimer?.cancel();
+    _idleTimer = Timer.periodic(check, (_) => checkIdle());
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'sessionLocked') lockNow();
+      return null;
+    });
+  }
+
+  bool _onKey(KeyEvent _) {
+    activity();
+    return false; // only noticed, never taken from the app
+  }
+
+  /// Locks if the app has not been used for [idleLockAfter].
+  void checkIdle([DateTime? now]) {
+    if (!_enabled || _locked) return;
+    if ((now ?? DateTime.now()).difference(_lastActivity) >= idleLockAfter) lockNow();
+  }
+
+  @override
+  void dispose() {
+    _idleTimer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
   void unlock() {
     _locked = false;
+    _lastActivity = DateTime.now();
     _wrong = 0;
     _waitUntil = null;
     db.setMeta(_kFail, '0');

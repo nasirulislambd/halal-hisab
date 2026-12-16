@@ -1,7 +1,7 @@
-name: Build APK
+name: Build APK and Windows app
 
-# Every push to main builds a new APK and adds it to the Releases page.
-# It can also be started by hand with "Run workflow" on the Actions page.
+# Every push to main builds a new APK and a new Windows app and adds them to the Releases
+# page. It can also be started by hand with "Run workflow" on the Actions page.
 on:
   push:
     branches: [main]
@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   build:
+    name: Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +31,29 @@ jobs:
 
       - run: flutter pub get
       - run: flutter test
+
+      # The signing key: from the ANDROID_KEYSTORE_* repository secrets when they are set
+      # (needed once the repository is public and the key file is gone from it). Without
+      # them the key file in android/app is used (see android/app/build.gradle.kts).
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret: using the key file in the repository (if any)."
+            exit 0
+          fi
+          KS="$RUNNER_TEMP/halal_hisab.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS"
+          {
+            echo "HH_KEYSTORE_PATH=$KS"
+            echo "HH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "HH_KEY_ALIAS=$KEY_ALIAS"
+            echo "HH_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       # The build number goes up every run, so a new APK installs as an update over the old one.
       # split-per-abi: a separate, smaller APK per phone CPU type (~18 MB instead of ~55 MB for all).
@@ -81,15 +105,119 @@ jobs:
           name: halal-hisab-apk
           path: halal-hisab-*.apk
 
-      - name: Publish to Releases
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - run: flutter pub get
+
+      # The Google sign-in of the Windows app needs a "Desktop app" OAuth client from the
+      # "Halal Hisab" Google Cloud project. Its id and secret are repository secrets
+      # (Settings -> Secrets and variables -> Actions). Without them the app still works,
+      # only Drive backup and sync say the Google setup is not finished.
+      - name: Build Windows app
+        shell: bash
+        env:
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [ -z "$GOOGLE_DESKTOP_CLIENT_ID" ]; then
+            echo "::warning title=Google sign-in::GOOGLE_DESKTOP_CLIENT_ID secret is missing: Drive backup and sync will not work in this Windows build."
+          fi
+          flutter build windows --release \
+            --obfuscate --split-debug-info=build/symbols \
+            --build-number=${{ github.run_number }} \
+            --dart-define=GOOGLE_DESKTOP_CLIENT_ID="$GOOGLE_DESKTOP_CLIENT_ID" \
+            --dart-define=GOOGLE_DESKTOP_CLIENT_SECRET="$GOOGLE_DESKTOP_CLIENT_SECRET"
+
+      # The Visual C++ runtime goes next to the .exe, so the app also starts on a Windows
+      # that never had it installed.
+      - name: Add Visual C++ runtime
+        shell: pwsh
+        run: |
+          $out = "build\windows\x64\runner\Release"
+          foreach ($f in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
+            Copy-Item "$env:WINDIR\System32\$f" $out
+          }
+          Get-ChildItem -Recurse $out | Measure-Object -Property Length -Sum | ForEach-Object { "Total: {0:N1} MB" -f ($_.Sum / 1MB) }
+
+      - name: Make zip and installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "halal-hisab-$env:VERSION-build${{ github.run_number }}-portable"
+          # Everything inside one "Halal Hisab" folder, so unzipping into Downloads does not
+          # put the app's files loose next to other downloads.
+          $stage = "build\portable\Halal Hisab"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item -Recurse "build\windows\x64\runner\Release\*" $stage
+          Compress-Archive -Path $stage -DestinationPath "dist\$name.zip"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /DAppVersion=$env:VERSION /DBuildNumber=${{ github.run_number }} "windows\installer\halal_hisab.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          $setup = Get-Item "dist\*-setup.exe"
+          echo "::notice title=Windows size::Installer $([math]::Round($setup.Length / 1MB, 1)) MB"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: halal-hisab-windows
+          path: dist/*
+
+  release:
+    name: Publish to Releases
+    needs: [build, windows]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Version
+        run: |
+          echo "VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_ENV"
+          ls -la out
+
+      # A list of SHA-256 fingerprints of every file, so a downloaded file can be checked
+      # (Windows: certutil -hashfile <file> SHA256).
+      - name: Checksums
+        run: |
+          cd out
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Halal Hisab ${{ env.VERSION }} (build ${{ github.run_number }})
           body: |
-            To install on a phone, download the first .apk file below (the one without "old-phones") and open it.
+            **Phone:** download the first .apk file below (the one without "old-phones") and open it.
             For a very old phone (from before 2017), take the "old-phones" file instead.
             Installing over the previous version keeps all your data.
-          files: halal-hisab-*.apk
+
+            **Computer (Windows 10 / 11):** download the `-setup.exe` file and open it (no administrator
+            rights needed). If Windows shows "Windows protected your PC", click **More info → Run anyway**
+            (it shows this because the app is not from the Microsoft Store). The `-portable.zip` file is the
+            same app without installing: unzip it anywhere and open `HalalHisab.exe`.
+            Installing a new version over the old one keeps all your data.
+
+            Download the app only from this Releases page. `SHA256SUMS.txt` lists each file's fingerprint.
+          files: out/*
           make_latest: true

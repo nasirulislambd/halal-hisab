@@ -1,0 +1,319 @@
+// Phone and computer syncing through a pretend Google Drive (in memory).
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:halal_hisab/backup/drive_client.dart';
+import 'package:halal_hisab/data/database.dart';
+import 'package:halal_hisab/data/models.dart';
+import 'package:halal_hisab/state/app_state.dart';
+import 'package:halal_hisab/sync/drive_sync.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// The files of one pretend Drive.
+class FakeDrive {
+  final files = <String, (String name, Uint8List content, int version)>{};
+  var _next = 0;
+  bool offline = false;
+}
+
+class FakeDriveClient extends DriveClient {
+  FakeDriveClient(this.drive) : super('token');
+  final FakeDrive drive;
+
+  void _net() {
+    if (drive.offline) throw DriveException(0, 'offline');
+  }
+
+  @override
+  Future<String?> userEmail() async => 'me@example.com';
+
+  @override
+  Future<String> ensureFolder({String? knownId}) async => 'folder';
+
+  @override
+  Future<List<DriveFile>> findByName(String name) async {
+    _net();
+    return [
+      for (final e in drive.files.entries)
+        if (e.value.$1 == name)
+          DriveFile(id: e.key, name: name, size: e.value.$2.length, created: null, version: '${e.value.$3}'),
+    ];
+  }
+
+  @override
+  Future<String?> version(String fileId) async {
+    _net();
+    final f = drive.files[fileId];
+    return f == null ? null : '${f.$3}';
+  }
+
+  @override
+  Future<Uint8List> download(String fileId) async {
+    _net();
+    return drive.files[fileId]!.$2;
+  }
+
+  @override
+  Future<DriveFile> upload(String folderId, String name, List<int> content) async {
+    _net();
+    final id = 'f${drive._next++}';
+    drive.files[id] = (name, Uint8List.fromList(content), 1);
+    return DriveFile(id: id, name: name, size: content.length, created: null, version: '1');
+  }
+
+  @override
+  Future<String> replaceContent(String fileId, List<int> content) async {
+    _net();
+    final f = drive.files[fileId]!;
+    drive.files[fileId] = (f.$1, Uint8List.fromList(content), f.$3 + 1);
+    return '${f.$3 + 1}';
+  }
+
+  @override
+  Future<void> delete(String fileId) async => drive.files.remove(fileId);
+}
+
+void main() {
+  late Directory dir;
+  late FakeDrive drive;
+
+  setUp(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    dir = await Directory.systemTemp.createTemp('hh_sync');
+    await databaseFactory.setDatabasesPath(dir.path);
+    drive = FakeDrive();
+    DriveSync.timers = false;
+    DriveSync.authOverride = ({required bool interactive}) async =>
+        DriveAuthResult(DriveAuthStatus.ok, token: 'token');
+    DriveSync.clientOverride = (_) => FakeDriveClient(drive);
+  });
+
+  tearDown(() => dir.delete(recursive: true));
+
+  Future<AppState> device(String name) async {
+    final s = AppState(await AppDatabase.open(fileName: '$name.db'));
+    await s.load();
+    await DriveSync.of(s).load();
+    return s;
+  }
+
+  Txn entry(int catId, int amount, {String note = ''}) => Txn(
+    type: TxType.debit,
+    amount: amount,
+    dateTime: DateTime(2026, 12, 1, 10),
+    categoryId: catId,
+    note: note,
+    createdAt: DateTime(2026, 12, 1, 10),
+  );
+
+  String summary(AppState s) =>
+      (s.allTransactions.map((t) => '${s.categoryName(t.categoryId)}:${t.amount}:${t.note}').toList()..sort()).join(
+        ', ',
+      );
+
+  test('phone data reaches a new computer, then changes go both ways', () async {
+    final phone = await device('phone');
+    final food = await phone.addCategory('Food');
+    final rent = await phone.addCategory('Rent');
+    await phone.addTxn(entry(food.id!, 500, note: 'rice'));
+    final rentTxn = await phone.addTxn(entry(rent.id!, 9000));
+
+    // Phone turns sync on first: the file is made in Drive.
+    var (o, _, _) = await DriveSync.of(phone).enable();
+    expect(o, SyncOutcome.done);
+    expect(drive.files, hasLength(1));
+    expect(drive.files.values.first.$1, DriveClient.syncFileName);
+
+    // A fresh computer turns it on: no question, it gets everything.
+    final pc = await device('pc');
+    (o, _, _) = await DriveSync.of(pc).enable();
+    expect(o, SyncOutcome.done);
+    expect(summary(pc), summary(phone));
+    expect(pc.categories.map((c) => c.name), unorderedEquals(['Food', 'Rent']));
+
+    // The computer edits one, deletes one, adds one with a new category.
+    final pcRice = pc.allTransactions.firstWhere((t) => t.note == 'rice');
+    await pc.updateTxn(pcRice.copyWith(amount: 650));
+    await pc.deleteTxn(pc.allTransactions.firstWhere((t) => t.amount == 9000).id!);
+    final travel = await pc.addCategory('Travel');
+    await pc.addTxn(entry(travel.id!, 1200, note: 'bus'));
+    expect(DriveSync.of(pc).dirty, isTrue);
+    expect(await DriveSync.of(pc).syncNow(), SyncOutcome.done);
+    expect(DriveSync.of(pc).dirty, isFalse);
+
+    // The phone picks it all up.
+    expect(await DriveSync.of(phone).check(), SyncOutcome.done);
+    expect(summary(phone), 'Food:650:rice, Travel:1200:bus');
+    expect(phone.allTransactions.any((t) => t.id == rentTxn.id), isFalse);
+
+    // Nothing new: nothing to do on either side.
+    expect(await DriveSync.of(phone).check(), SyncOutcome.unchanged);
+    expect(await DriveSync.of(pc).check(), SyncOutcome.unchanged);
+  });
+
+  test('changes made offline on both devices are combined; the same entry keeps the later edit', () async {
+    final phone = await device('phone');
+    final food = await phone.addCategory('Food');
+    final shared = await phone.addTxn(entry(food.id!, 100, note: 'tea'));
+    await DriveSync.of(phone).enable();
+    final pc = await device('pc');
+    await DriveSync.of(pc).enable();
+
+    drive.offline = true;
+    // phone: adds one and edits "tea"
+    await phone.addTxn(entry(food.id!, 300, note: 'from phone'));
+    await phone.updateTxn(shared.copyWith(note: 'tea (phone)'));
+    expect(await DriveSync.of(phone).syncNow(), SyncOutcome.offline);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    // computer: adds one and edits "tea" later; a new "food" category made separately
+    final pcFood2 = await pc.addCategory('Snacks');
+    await pc.addTxn(entry(pcFood2.id!, 40, note: 'from pc'));
+    final pcTea = pc.allTransactions.firstWhere((t) => t.note == 'tea');
+    await pc.updateTxn(pcTea.copyWith(note: 'tea (pc)'));
+    drive.offline = false;
+
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    await DriveSync.of(phone).syncNow();
+
+    expect(summary(phone), summary(pc));
+    expect(summary(phone), 'Food:100:tea (pc), Food:300:from phone, Snacks:40:from pc');
+  });
+
+  test('turning sync on where both sides already have data asks first', () async {
+    final phone = await device('phone');
+    final a = await phone.addCategory('Food');
+    await phone.addTxn(entry(a.id!, 100));
+    await DriveSync.of(phone).enable();
+
+    final pc = await device('pc');
+    final b = await pc.addCategory('Food');
+    await pc.addTxn(entry(b.id!, 999, note: 'typed on pc'));
+    var (o, _, counts) = await DriveSync.of(pc).enable();
+    expect(o, SyncOutcome.needsChoice);
+    expect(counts, (1, 1));
+    expect(DriveSync.of(pc).enabled, isFalse);
+
+    // "Use Drive's data": the computer's own entry goes, the phone is not touched.
+    (o, _, _) = await DriveSync.of(pc).enable(choice: FirstSyncChoice.useDrive);
+    expect(o, SyncOutcome.done);
+    expect(summary(pc), 'Food:100:');
+    await DriveSync.of(phone).syncNow();
+    expect(summary(phone), 'Food:100:');
+  });
+
+  test('"Combine both" keeps both and makes the two same-name categories one', () async {
+    final phone = await device('phone');
+    final a = await phone.addCategory('Food');
+    await phone.addTxn(entry(a.id!, 100));
+    await DriveSync.of(phone).enable();
+
+    final pc = await device('pc');
+    final b = await pc.addCategory('food');
+    await pc.addTxn(entry(b.id!, 999));
+    final (o, _, _) = await DriveSync.of(pc).enable(choice: FirstSyncChoice.combine);
+    expect(o, SyncOutcome.done);
+    await DriveSync.of(phone).syncNow();
+    expect(phone.categories, hasLength(1));
+    expect(pc.categories, hasLength(1));
+    expect(phone.allTransactions.map((t) => t.amount), unorderedEquals([100, 999]));
+    expect(summary(pc), summary(phone));
+  });
+
+  test('undo after a delete brings the same entry back on the other device too', () async {
+    final phone = await device('phone');
+    final a = await phone.addCategory('Food');
+    final t = await phone.addTxn(entry(a.id!, 100));
+    await DriveSync.of(phone).enable();
+    final pc = await device('pc');
+    await DriveSync.of(pc).enable();
+
+    final removed = await phone.deleteTxns([t.id!]);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(pc.allTransactions, isEmpty);
+
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await phone.restoreTxns(removed);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(pc.allTransactions.single.uid, t.uid);
+  });
+
+  test('merging categories and "Replace all data" reach the other device', () async {
+    final phone = await device('phone');
+    final bajar = await phone.addCategory('Bajar');
+    final groceries = await phone.addCategory('Groceries');
+    await phone.addTxn(entry(bajar.id!, 100));
+    await DriveSync.of(phone).enable();
+    final pc = await device('pc');
+    await DriveSync.of(pc).enable();
+
+    // the computer adds to Bajar while the phone merges Bajar into Groceries
+    final pcBajar = pc.categories.firstWhere((c) => c.name == 'Bajar');
+    await pc.addTxn(entry(pcBajar.id!, 55));
+    await phone.mergeCategory(bajar.id!, groceries.id!);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    await DriveSync.of(phone).syncNow();
+    expect(summary(pc), 'Groceries:100:, Groceries:55:');
+    expect(summary(phone), summary(pc));
+
+    // everything deleted on the phone (before a restore) is deleted on the computer too
+    await phone.db.deleteAll();
+    await phone.reload();
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(pc.allTransactions, isEmpty);
+    expect(pc.categories, isEmpty);
+  });
+
+  test('a database from before sync gets uids, and deletes leave tombstones', () async {
+    final old = await databaseFactory.openDatabase(
+      p.join(dir.path, 'halal_hisab.db'),
+      options: OpenDatabaseOptions(
+        version: 4,
+        onCreate: (db, _) async {
+          await db.execute(
+            'CREATE TABLE categories(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, '
+            'color INTEGER, archived INTEGER NOT NULL DEFAULT 0, parent_id INTEGER)',
+          );
+          await db.execute(
+            'CREATE TABLE transactions(id INTEGER PRIMARY KEY AUTOINCREMENT, type INTEGER NOT NULL, '
+            'amount INTEGER NOT NULL, date_time INTEGER NOT NULL, category_id INTEGER NOT NULL, '
+            "note TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual', created_at INTEGER NOT NULL)",
+          );
+          await db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)');
+          await db.insert('categories', {'name': 'Food', 'color': 1});
+          for (var i = 0; i < 3; i++) {
+            await db.insert('transactions', {
+              'type': 0,
+              'amount': 100 + i,
+              'date_time': 0,
+              'category_id': 1,
+              'created_at': 77,
+            });
+          }
+        },
+      ),
+    );
+    await old.close();
+
+    final db = await AppDatabase.open();
+    final snap = await db.exportSnapshot();
+    expect(snap.cats, hasLength(1));
+    expect(snap.txns, hasLength(3));
+    expect(snap.txns.values.map((t) => t.upd).toSet(), {77});
+    expect(snap.txns.keys.toSet(), hasLength(3), reason: 'every row has its own uid');
+    final txns = await db.transactions();
+    await db.deleteTxn(txns.first.id!);
+    final after = await db.exportSnapshot();
+    expect(after.txns[txns.first.uid]!.del, isTrue);
+    expect(jsonDecode(after.encode())['transactions'], hasLength(3));
+    await db.db.close();
+  });
+}

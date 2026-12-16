@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/lang.dart';
+import '../platform/platform.dart';
 import '../security/app_lock.dart';
 import '../security/lock_settings.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-const appVersion = '0.4.2';
+const appVersion = '0.4.5';
 
 /// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {
@@ -63,7 +64,7 @@ class SettingsScreen extends StatelessWidget {
               label: (m) => switch (m) {
                 ThemeMode.light => tr('হালকা', 'Light'),
                 ThemeMode.dark => tr('গাঢ়', 'Dark'),
-                _ => tr('ফোনের মতো', 'System'),
+                _ => isDesktop ? tr('কম্পিউটারের মতো', 'System') : tr('ফোনের মতো', 'System'),
               },
               onChanged: state.setThemeMode,
             ),
@@ -79,25 +80,28 @@ class SettingsScreen extends StatelessWidget {
                 _point(
                   context,
                   Icons.wifi_off_rounded,
-                  tr('ইন্টারনেট শুধু Drive ব্যাকআপে', 'Internet only for Drive backup'),
+                  tr('ইন্টারনেট শুধু Google Drive-এ', 'Internet only for Google Drive'),
                   tr(
-                    'Google Drive ব্যাকআপ চালু করলে তবেই অ্যাপ ইন্টারনেটে যায়, শুধু আপনার নিজের Drive-এ। বিজ্ঞাপন বা ট্র্যাকিং নেই।',
-                    'The app goes online only when Google Drive backup is on, and only to your own Drive. No ads or tracking.',
+                    'Drive ব্যাকআপ বা সিঙ্ক চালু করলে তবেই অ্যাপ ইন্টারনেটে যায়, শুধু আপনার নিজের Drive-এ। বিজ্ঞাপন বা ট্র্যাকিং নেই।',
+                    'The app goes online only when Drive backup or sync is on, and only to your own Drive. No ads or tracking.',
                   ),
                 ),
-                _point(
-                  context,
-                  Icons.computer_rounded,
-                  tr('পিসি থেকে ব্যবহার শুধু একই WiFi-তে', 'Use from PC stays on your WiFi'),
-                  tr(
-                    'শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে। কম্পিউটার যুক্ত থাকলে তবেই অ্যাপ ব্যাকগ্রাউন্ডে চলে।',
-                    'Only a computer on the same WiFi can connect, with the code. Data stays on the phone. The app runs in the background only while a computer is connected.',
+                if (!isDesktop)
+                  _point(
+                    context,
+                    Icons.computer_rounded,
+                    tr('পিসি থেকে ব্যবহার শুধু একই WiFi-তে', 'Use from PC stays on your WiFi'),
+                    tr(
+                      'শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে। কম্পিউটার যুক্ত থাকলে তবেই অ্যাপ ব্যাকগ্রাউন্ডে চলে।',
+                      'Only a computer on the same WiFi can connect, with the code. Data stays on the phone. The app runs in the background only while a computer is connected.',
+                    ),
                   ),
-                ),
                 _point(
                   context,
-                  Icons.phone_android_rounded,
-                  tr('সব হিসাব শুধু এই ফোনে', 'All data stays on this phone'),
+                  isDesktop ? Icons.computer_rounded : Icons.phone_android_rounded,
+                  isDesktop
+                      ? tr('সব হিসাব এই কম্পিউটারে', 'All data stays on this computer')
+                      : tr('সব হিসাব শুধু এই ফোনে', 'All data stays on this phone'),
                   tr(
                     'আমাদের কোনো সার্ভার নেই। Drive-এর অনুমতি শুধু এই অ্যাপের বানানো ফাইলের জন্য।',
                     'There is no server of ours. Drive access covers only the files this app creates.',
@@ -108,8 +112,8 @@ class SettingsScreen extends StatelessWidget {
                   Icons.lock_outline_rounded,
                   tr('আপনি যা চান তাই', 'You stay in control'),
                   tr(
-                    'Drive ব্যাকআপ যেকোনো সময় বন্ধ করা যায়। ফাইল বা PDF শুধু আপনি নিজে শেয়ার/সেভ করলে বাইরে যায়।',
-                    'Drive backup can be turned off any time. Files and PDFs leave the phone only when you share or save them.',
+                    'Drive ব্যাকআপ ও সিঙ্ক যেকোনো সময় বন্ধ করা যায়। ফাইল বা PDF শুধু আপনি নিজে শেয়ার/সেভ করলে বাইরে যায়।',
+                    'Drive backup and sync can be turned off any time. Files and PDFs leave the app only when you share or save them.',
                   ),
                 ),
               ],

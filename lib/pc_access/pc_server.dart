@@ -186,10 +186,13 @@ class PcServer extends ChangeNotifier {
       return false;
     }
     HttpServer? server;
+    // Listen only on the WiFi address: not on mobile data, a VPN or any other network
+    // the phone is on at the same time (mobile networks can also use 10.x addresses).
+    final bindTo = _allowLoopback ? InternetAddress.loopbackIPv4 : InternetAddress(ip);
     // Try 8080 first, then a few others in case something else uses it.
     for (final p in [port, port + 1, port + 2, port + 3, if (port != 0) 0]) {
       try {
-        server = await HttpServer.bind(_allowLoopback ? InternetAddress.loopbackIPv4 : InternetAddress.anyIPv4, p);
+        server = await HttpServer.bind(bindTo, p);
         break;
       } on SocketException {
         continue;

@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../categories/categories_screen.dart';
 import '../data/models.dart';
@@ -9,9 +11,12 @@ import '../filters/period_bar.dart';
 import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
 import '../pc_access/pc_screen.dart';
+import '../platform/platform.dart';
 import '../report/report_screen.dart';
 import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
+import '../sync/drive_sync.dart';
+import '../sync/sync_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
@@ -21,42 +26,104 @@ import 'transactions_screen.dart';
 
 /// Main screen: logo, name, filter and menu at the top, then the period; two tabs in the middle (swipe
 /// left/right to switch); a floating glass dock at the bottom (switch tabs, add a transaction).
+///
+/// On a wide window (the Windows app, a tablet) Overview and Transactions stand side by side
+/// instead, without the dock (the Overview card has the add buttons).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  /// From this width on, the two tabs are shown side by side.
+  static const wideFrom = 900.0;
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final wide = MediaQuery.sizeOf(context).width >= wideFrom;
     return DefaultTabController(
       length: 2,
       child: _SelectionAndTabs(
         state: state,
-        child: GlassBackground(
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            extendBody: true,
-            body: SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  const _Header(),
-                  if (!state.loaded) const LinearProgressIndicator(),
-                  const PeriodBar(),
-                  const FilterBanner(),
-                  const Expanded(child: TabBarView(children: [OverviewScreen(), TransactionsScreen()])),
-                ],
+        child: _Shortcuts(
+          child: GlassBackground(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              extendBody: true,
+              body: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    const _Header(),
+                    if (!state.loaded) const LinearProgressIndicator(),
+                    const PeriodBar(),
+                    const FilterBanner(),
+                    Expanded(
+                      child: wide
+                          ? const Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 5, child: OverviewScreen()),
+                                Expanded(flex: 6, child: TransactionsScreen()),
+                              ],
+                            )
+                          // With a mouse the tabs can be dragged too, like swiping on the phone.
+                          : ScrollConfiguration(
+                              behavior: ScrollConfiguration.of(context).copyWith(
+                                dragDevices: {
+                                  PointerDeviceKind.touch,
+                                  PointerDeviceKind.mouse,
+                                  PointerDeviceKind.trackpad,
+                                  PointerDeviceKind.stylus,
+                                },
+                              ),
+                              child: const TabBarView(children: [OverviewScreen(), TransactionsScreen()]),
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            bottomNavigationBar: ValueListenableBuilder<Set<int>>(
-              valueListenable: state.selection,
-              builder: (context, sel, _) => AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: sel.isEmpty ? const _Dock() : _SelectionDock(count: sel.length),
+              bottomNavigationBar: ValueListenableBuilder<Set<int>>(
+                valueListenable: state.selection,
+                builder: (context, sel, _) => AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: sel.isNotEmpty
+                      ? _SelectionDock(count: sel.length)
+                      // The wide layout has the Overview's own Add expense / Add income buttons.
+                      : wide
+                      ? const SizedBox.shrink()
+                      : const _Dock(),
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Keyboard shortcuts (mostly for the Windows app): Ctrl+E new expense, Ctrl+I new income,
+/// Ctrl+F filter, Esc ends selecting.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    bool onTop() => ModalRoute.of(context)?.isCurrent ?? true;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyE, control: true): () {
+          if (onTop()) showEntrySheet(context, type: TxType.debit);
+        },
+        const SingleActivator(LogicalKeyboardKey.keyI, control: true): () {
+          if (onTop()) showEntrySheet(context, type: TxType.credit);
+        },
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+          if (onTop()) showFilterSheet(context);
+        },
+        const SingleActivator(LogicalKeyboardKey.escape): () => AppScope.read(context).clearSelection(),
+      },
+      child: Focus(autofocus: true, child: child),
     );
   }
 }
@@ -235,6 +302,7 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
+          const _SyncBadge(),
           GlassIconButton(
             icon: Icons.filter_alt_outlined,
             tooltip: tr('ফিল্টার', 'Filter'),
@@ -280,8 +348,10 @@ class _Header extends StatelessWidget {
       items: [
         item('cat', Icons.category_outlined, tr('ক্যাটাগরি', 'Categories')),
         item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
+        item('sync', Icons.sync_rounded, tr('ফোন ও কম্পিউটারে সিঙ্ক', 'Sync phone & computer')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
-        item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
+        // The Windows app has everything itself; "Use from PC" is for the phone.
+        if (!isDesktop) item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
       ],
     );
@@ -290,10 +360,43 @@ class _Header extends StatelessWidget {
       'cat' => const CategoriesScreen(),
       'pdf' => const ReportScreen(),
       'backup' => const BackupScreen(),
+      'sync' => const SyncScreen(),
       'pc' => const PcScreen(),
       _ => const SettingsScreen(),
     };
     Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));
+  }
+}
+
+/// Shown in the header while sync is on: the state at a glance; a tap opens the sync page.
+class _SyncBadge extends StatelessWidget {
+  const _SyncBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = DriveSync.of(AppScope.of(context));
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) {
+        if (!sync.enabled) return const SizedBox.shrink();
+        final (icon, tip) = sync.busy
+            ? (Icons.cloud_sync_outlined, tr('সিঙ্ক হচ্ছে…', 'Syncing…'))
+            : sync.lastError != null
+            ? (Icons.cloud_off_outlined, sync.lastError!)
+            : sync.dirty
+            ? (Icons.cloud_upload_outlined, tr('পরিবর্তন পাঠানো বাকি', 'Changes waiting to be sent'))
+            : (Icons.cloud_done_outlined, tr('সিঙ্ক হয়েছে', 'Synced'));
+        return Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: GlassIconButton(
+            icon: icon,
+            tooltip: tip,
+            badge: sync.lastError != null,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncScreen())),
+          ),
+        );
+      },
+    );
   }
 }
 

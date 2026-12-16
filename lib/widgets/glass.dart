@@ -374,7 +374,11 @@ class GlassPage extends StatelessWidget {
         backgroundColor: Colors.transparent,
         floatingActionButton: floating,
         appBar: AppBar(title: Text(title), actions: [...actions, const SizedBox(width: 8)]),
-        body: body,
+        // On a wide window (the Windows app) pages keep a readable width in the middle.
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: body),
+        ),
       ),
     );
   }
