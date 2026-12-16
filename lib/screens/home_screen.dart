@@ -41,6 +41,9 @@ class HomeScreen extends StatelessWidget {
   /// in the middle, instead of stretching cards and the dock across the window.
   static const narrowMaxWidth = 600.0;
 
+  /// The side-by-side layout keeps this width at most.
+  static const wideMaxWidth = 1600.0;
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -56,8 +59,10 @@ class HomeScreen extends StatelessWidget {
               extendBody: true,
               body: SafeArea(
                 bottom: false,
+                // A very large window (a big monitor) keeps the two columns together in the middle.
                 child: _MaxWidth(
-                  enabled: !wide,
+                  enabled: true,
+                  maxWidth: wide ? HomeScreen.wideMaxWidth : HomeScreen.narrowMaxWidth,
                   child: Column(
                     children: [
                       const _Header(),
@@ -67,12 +72,21 @@ class HomeScreen extends StatelessWidget {
                       const InstallBanner(),
                       Expanded(
                         child: wide
-                            ? const Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(flex: 5, child: OverviewScreen()),
-                                  Expanded(flex: 6, child: TransactionsScreen()),
-                                ],
+                            ? LayoutBuilder(
+                                // The list keeps a readable width (amount near the name); a very
+                                // wide window gives the extra room to the Overview instead.
+                                builder: (context, c) => Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: c.maxWidth * 6 / 11 > 760
+                                      ? const [
+                                          Expanded(child: OverviewScreen()),
+                                          SizedBox(width: 760, child: TransactionsScreen()),
+                                        ]
+                                      : const [
+                                          Expanded(flex: 5, child: OverviewScreen()),
+                                          Expanded(flex: 6, child: TransactionsScreen()),
+                                        ],
+                                ),
                               )
                             // With a mouse the tabs can be dragged too, like swiping on the phone.
                             : ScrollConfiguration(
@@ -335,10 +349,11 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
+          if (MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom) const _HeaderSearch(),
           const _SyncBadge(),
           GlassIconButton(
             icon: Icons.filter_alt_outlined,
-            tooltip: tr('ফিল্টার', 'Filter'),
+            tooltip: usesMouse ? tr('ফিল্টার (Ctrl+F)', 'Filter (Ctrl+F)') : tr('ফিল্টার', 'Filter'),
             badge: state.filterActive,
             onTap: () => showFilterSheet(context),
           ),
@@ -399,6 +414,71 @@ class _Header extends StatelessWidget {
       _ => const SettingsScreen(),
     };
     Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));
+  }
+}
+
+/// Wide windows (the Windows app): a search box in the header, like desktop apps. It sets the
+/// filter's note text, so the filter banner shows it and "Clear" removes it.
+class _HeaderSearch extends StatefulWidget {
+  const _HeaderSearch();
+
+  @override
+  State<_HeaderSearch> createState() => _HeaderSearchState();
+}
+
+class _HeaderSearchState extends State<_HeaderSearch> {
+  final ctrl = TextEditingController();
+  final focus = FocusNode();
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void _apply(String q) {
+    final state = AppScope.read(context);
+    state.setFilter(state.filter.copyWith(note: q, useNote: q.trim().isNotEmpty));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final f = state.filter;
+    // Follows the filter when it changes elsewhere (the filter panel, "Clear").
+    final shown = state.filterActive && f.useNote ? f.note : '';
+    if (!focus.hasFocus && ctrl.text != shown) ctrl.text = shown;
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: SizedBox(
+        width: 260,
+        height: 44,
+        child: TextField(
+          controller: ctrl,
+          focusNode: focus,
+          onChanged: _apply,
+          textAlignVertical: TextAlignVertical.center,
+          decoration: InputDecoration(
+            hintText: tr('নোটে খুঁজুন', 'Search notes'),
+            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+            suffixIcon: ctrl.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: tr('মুছুন', 'Clear'),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () {
+                      ctrl.clear();
+                      _apply('');
+                    },
+                  ),
+            isDense: true,
+            contentPadding: EdgeInsets.zero,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(22)),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -724,9 +804,10 @@ class _BigChoice extends StatelessWidget {
 
 /// Keeps the phone layout at a readable width in the middle of a wider window.
 class _MaxWidth extends StatelessWidget {
-  const _MaxWidth({required this.enabled, required this.child});
+  const _MaxWidth({required this.enabled, required this.child, this.maxWidth = HomeScreen.narrowMaxWidth});
   final bool enabled;
   final Widget child;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -735,7 +816,7 @@ class _MaxWidth extends StatelessWidget {
       alignment: Alignment.topCenter,
       heightFactor: 1,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: HomeScreen.narrowMaxWidth),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: child,
       ),
     );

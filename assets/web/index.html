@@ -110,7 +110,13 @@ main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:18px;padding
 .balance .row span{font-size:12.5px;opacity:.85}
 .balance .adds{display:flex;gap:10px;margin-top:12px}
 .balance .adds .btn{flex:1}
-.balance .adds .btn.w{background:rgba(255,255,255,.16);color:#fff}
+.balance .adds .btn.w{background:var(--lime);color:#062219}
+.datewrap{position:relative;display:block}
+.datebtn{width:100%;display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);background:var(--card-solid);border-radius:14px;padding:10px 12px;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.datebtn:focus-visible{border-color:var(--green);box-shadow:0 0 0 3px var(--focus);outline:none}
+.datewrap input.dhide{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0}
+.fsec>.h input[type=checkbox]{width:18px;height:18px;accent-color:var(--green);margin:0;cursor:pointer}
+.fsec>.h label{flex:1;display:flex;align-items:center;gap:10px;cursor:pointer}
 .side>*+*{margin-top:16px}
 .cardhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .cardhead h3{margin:0;font-size:16px;flex:1}
@@ -204,6 +210,7 @@ main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:18px;padding
 .prow .nm b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prow .nm small{color:var(--muted)}
 .prow .addic{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:rgba(16,117,82,.12);color:var(--credit);flex:none}
+#legend .grp{font-weight:700;font-size:13px;color:var(--muted);margin:12px 2px 4px}
 .fsec{border-top:1px solid var(--line);padding-top:6px;margin-top:10px}
 .fsec>.h{display:flex;align-items:center;gap:10px;font-weight:700;margin:6px 0}
 .fsec>.h span{flex:1}
@@ -253,6 +260,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--chip);border-radius:6p
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-funnel" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g></symbol>
   <symbol id="i-tag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 12V4h8l10 10-8 8zM7.5 7.5h.01"/></symbol>
@@ -323,8 +331,8 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--chip);border-radius:6p
           <div><span data-t="expense"></span><b id="exp"></b></div>
         </div>
         <div class="adds">
-          <button class="btn gold" id="addExp" data-tip="keyE"><svg class="icon"><use href="#i-ne"/></svg><span data-t="addExpense"></span></button>
-          <button class="btn w" id="addInc" data-tip="keyI"><svg class="icon"><use href="#i-sw"/></svg><span data-t="addIncome"></span></button>
+          <button class="btn gold" id="addExp" data-tip="keyE"><svg class="icon"><use href="#i-minus"/></svg><span data-t="addExpense"></span></button>
+          <button class="btn w" id="addInc" data-tip="keyI"><svg class="icon"><use href="#i-plus"/></svg><span data-t="addIncome"></span></button>
         </div>
       </div>
       <div class="glass card">
@@ -363,7 +371,7 @@ const T = {
   noPhone:['Cannot reach the phone. Is "Use from PC" still on?','ফোনে পৌঁছানো যাচ্ছে না। "পিসি থেকে ব্যবহার" কি চালু আছে?'],
   connected:['Connected to phone','ফোনের সাথে যুক্ত'], offline:['Phone not reachable','ফোন পাওয়া যাচ্ছে না'],
   categories:['Categories','ক্যাটাগরি'], disconnect:['Disconnect','সংযোগ বন্ধ'], filter:['Filter','ফিল্টার'], more:['More','আরও'],
-  report:['Report (PDF / Excel)','রিপোর্ট (PDF / Excel)'], backup:['Backup & import','ব্যাকআপ ও ইমপোর্ট'], settings:['Settings','সেটিংস'],
+  report:['Report (PDF / Excel)','রিপোর্ট (PDF / Excel)'], backup:['Backup & restore','ব্যাকআপ ও রিস্টোর'], settings:['Settings','সেটিংস'],
   addExpense:['Add expense','খরচ যোগ'], addIncome:['Add income','আয় যোগ'],
   keyE:['Shortcut: E','শর্টকাট: E'], keyI:['Shortcut: I','শর্টকাট: I'],
   income:['Income','আয়'], expense:['Expense','খরচ'], balance:['Balance','ব্যালেন্স'], all:['All','সব'],
@@ -371,14 +379,14 @@ const T = {
   byCategory:['By category','ক্যাটাগরি অনুযায়ী'], transactions:['Transactions','লেনদেন'],
   allTime:['All time','সব সময়'], thisWeek:['This week','এই সপ্তাহ'], thisMonth:['This month','এই মাস'], lastMonth:['Last month','গত মাস'],
   thisYear:['This year','এই বছর'], lastYear:['Last year','গত বছর'], custom:['Custom','কাস্টম'],
-  allDates:['All dates','সব তারিখ'], start:['Start','শুরু'], today:['Today','আজ'], filterDates:['Filter dates: {s}','ফিল্টারের তারিখ: {s}'],
+  allDates:['All dates','সব তারিখ'], start:['Start','শুরু'], today:['Today','আজ'], pickDate:['Pick a date','তারিখ বাছুন'], yesterday:['Yesterday','গতকাল'], filterDates:['Filter dates: {s}','ফিল্টারের তারিখ: {s}'],
   count:['{n} transactions','{n}টি লেনদেন'], count1:['1 transaction','১টি লেনদেন'],
   noEntries:['No transactions in this period','এই সময়ে কোনো লেনদেন নেই'], noMatch:['No transactions match the filter','ফিল্টারের সাথে মেলে এমন কোনো লেনদেন নেই'],
   noChart:['No transactions in this period','এই সময়ে কোনো লেনদেন নেই'],
   others:['Others','অন্যান্য'], unknown:['Unknown','অজানা'], showMore:['Show more','আরও দেখুন'],
   seeEntries:['Click to see the entries ›','চাপ দিয়ে এন্ট্রিগুলো দেখুন ›'],
   selected:['{n} selected','{n}টি বাছাই'], selectAll:['Select all','সব বাছুন'], move:['Move','সরান'],
-  cancel:['Cancel','বাতিল'], delete:['Delete','মুছুন'], save:['Save','সেভ'], saveNext:['Save & add another','সেভ করে আরেকটা'], no:['No','না'],
+  cancel:['Cancel','বাতিল'], delete:['Delete','মুছুন'], save:['Save','সেভ'], saveNext:['Save + new','সেভ + নতুন'], no:['No','না'],
   clear:['Clear','মুছে ফেলুন'], apply:['Apply','প্রয়োগ'], close:['Close','বন্ধ'], ok:['OK','ঠিক আছে'], undo:['Undo','ফেরত'],
   newEntry:['New transaction','নতুন লেনদেন'], editEntry:['Edit transaction','লেনদেন এডিট'],
   calculator:['Calculator','ক্যালকুলেটর'], badSum:['The sum is not complete','হিসাবটা ঠিক নেই'],
@@ -428,7 +436,7 @@ const T = {
   make:['Make report','রিপোর্ট তৈরি করুন'], nothingReport:['No transactions for this report.','এই রিপোর্টে কোনো লেনদেন নেই।'],
   catsReportHint:['None ticked = all categories','কোনোটা না বাছলে সব ক্যাটাগরি'], made:['Made on {s}','তৈরি: {s}'], subtotal:['Subtotal','উপমোট'], time:['Time','সময়'], amount:['Amount','টাকা'],
   // backup & import
-  backupTitle:['Backup & import','ব্যাকআপ ও ইমপোর্ট'], dlBackup:['Download backup (JSON)','ব্যাকআপ ডাউনলোড (JSON)'], dlCsv:['Download CSV','CSV ডাউনলোড'],
+  backupTitle:['Backup & restore','ব্যাকআপ ও রিস্টোর'], dlBackup:['Download backup (JSON)','ব্যাকআপ ডাউনলোড (JSON)'], dlCsv:['Download CSV','CSV ডাউনলোড'],
   backupHelp:['A full copy of everything on the phone, saved on this computer. Google Drive backup is set on the phone.','ফোনের সব ডাটার একটা কপি এই কম্পিউটারে সেভ হবে। Google Drive ব্যাকআপ ফোন থেকে চালু করুন।'],
   importTitle:['Import','ইমপোর্ট'], importHelp:['CSV, Excel (.xlsx), PDF or a Halal Hisab backup. You check it before anything is added.','CSV, Excel (.xlsx), PDF অথবা হালাল হিসাবের ব্যাকআপ। যোগ করার আগে দেখে নিতে পারবেন।'],
   chooseFile:['Import from a file','ফাইল থেকে ইমপোর্ট'], pasteCsv:['Paste CSV text','CSV লেখা পেস্ট করুন'], pasteHere:['Paste the CSV text here','CSV লেখা এখানে পেস্ট করুন'], next:['Next','পরের ধাপ'],
@@ -497,8 +505,14 @@ const MONTHS_BN=['জানুয়ারি','ফেব্রুয়ার�
 const MONTHS_EN=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAYS_BN=['রবিবার','সোমবার','মঙ্গলবার','বুধবার','বৃহস্পতিবার','শুক্রবার','শনিবার'];
 const DAYS_EN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+/** Same as the app: "Today · 16 December, Wednesday"; the year only for other years. */
 function dayTitle(d){ const m=(isBn()?MONTHS_BN:MONTHS_EN)[d.getMonth()], w=(isBn()?DAYS_BN:DAYS_EN)[d.getDay()];
-  return isBn()? nd(d.getDate())+' '+m+' '+nd(d.getFullYear())+', '+w : w+', '+d.getDate()+' '+m+' '+d.getFullYear(); }
+  const diff=Math.round((+dayStart(new Date())-+dayStart(d))/DAY);
+  const pre = diff===0? t('today')+' · ' : diff===1? t('yesterday')+' · ' : '';
+  const yr = d.getFullYear()===new Date().getFullYear()? '' : ' '+d.getFullYear();
+  return nd(pre+d.getDate()+' '+m+yr+', '+w); }
+/** 16 December 2026 */
+function fmtDateLong(d){ return nd(d.getDate()+' '+(isBn()?MONTHS_BN:MONTHS_EN)[d.getMonth()]+' '+d.getFullYear()); }
 const WEEK_START = 6; // Saturday, as in the app
 const PERIODS = ['all','thisWeek','thisMonth','lastMonth','thisYear','lastYear','custom'];
 function periodWindow(p){
@@ -524,14 +538,15 @@ let period = {kind:'all'};
 const EMPTY_FILTER = () => ({useDate:false, from:null, to:null, useType:false, type:'both', useCats:false, cats:new Set(), useNote:false, note:''});
 let filter = EMPTY_FILTER();
 let filterOn = false;
-let chartMode = 'all';
+let chartMode = 'debit';
 let selection = new Set();
 let shown = 200;
 let online = true;
 
 const CREDIT_SHADES=['#107552','#83C912','#0B3D2E','#4FB286','#B5DD6E','#1F5C46','#9BE3C0'];
-const DEBIT_SHADES=['#F2B705','#2B302E','#FFD95A','#9A6B00','#8A938F','#D99A00','#FFEAA3','#5A625F'];
-const OTHERS_COLOR='#BFC6C2';
+// Same colours as the app (strong enough to tell apart on a white card).
+const DEBIT_SHADES=['#F2B705','#59625E','#D99A00','#8A5F00','#8A938F','#C9A227','#3F4744','#E0B84A'];
+const OTHERS_COLOR='#9AA39F';
 const hex = c => '#'+((c!=null ? c : 0xFF6B7470) & 0xFFFFFF).toString(16).padStart(6,'0');
 const label = id => { const c=catById.get(id); return c? c.label : t('unknown'); };
 const rootId = id => { const c=catById.get(id); return c && c.parent!=null ? c.parent : id; };
@@ -679,9 +694,11 @@ function isDark(){ const v=document.documentElement.dataset.theme; return v? v==
 /** First letter on a soft rounded square in the category colour (same as the phone). */
 function avatar(c, small){
   const col=hex(c? c.color : null), name=(c&&c.name||'?').trim();
-  const fg = isDark()? mix(col,'#ffffff',.35) : (lum(col)>0.4? mix(col,'#000000',.45) : col);
+  const fg = isDark()? mix(col,'#ffffff',.62) : (lum(col)>0.4? mix(col,'#000000',.45) : col);
   const n=parseInt(col.slice(1),16);
-  return el('div',{class:'av'+(small?' sm':''), style:`background:rgba(${n>>16&255},${n>>8&255},${n&255},${isDark()?.22:.16});color:${fg}`}, ([...name][0]||'?').toUpperCase());
+  // A name that starts with an emoji ("🍚 Bajar") shows that emoji, so same-letter names differ.
+  const em=name.match(/^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*/u);
+  return el('div',{class:'av'+(small?' sm':''), style:`background:rgba(${n>>16&255},${n>>8&255},${n&255},${isDark()?.30:.16});color:${fg}`}, em? em[0] : ([...name][0]||'?').toUpperCase());
 }
 
 function renderLive(){ const l=$('live'); l.classList.toggle('off', !online); l.lastElementChild.textContent = online? t('connected') : t('offline'); }
@@ -696,6 +713,8 @@ function render(){
       kind==='custom'? icon('cal',16) : null, t(kind==='all'?'allTime':kind));
     pd.append(b); }
   $('rangeText').textContent = overridden ? t('filterDates', null, {s:describeWindow(currentWindow())}) : describeWindow(currentWindow());
+  // "All time" needs no "All dates" line under it (same as the app).
+  $('rangeText').parentElement.classList.toggle('hidden', !overridden && period.kind==='all');
   // filter banner
   $('btnFilter').querySelector('.dot').classList.toggle('hidden', !filterActive());
   $('banner').classList.toggle('hidden', filterEmpty());
@@ -716,18 +735,24 @@ function breakdown(vis){
   const m=new Map();
   for(const x of vis){ if(chartMode==='debit'&&x.type!=='debit') continue; if(chartMode==='credit'&&x.type!=='credit') continue;
     const r=rootId(x.cat), k=r+'_'+x.type; const s=m.get(k)||{cat:r,type:x.type,amount:0,count:0}; s.amount+=x.amount; s.count++; m.set(k,s); }
-  const list=[...m.values()].sort((a,b)=>b.amount-a.amount); const total=list.reduce((s,c)=>s+c.amount,0);
-  let ci=0, di=0; for(const s of list){ s.pct = total? s.amount*100/total : 0; s.color = s.type==='credit'? CREDIT_SHADES[ci++%CREDIT_SHADES.length] : DEBIT_SHADES[di++%DEBIT_SHADES.length]; }
+  const list=[...m.values()].sort((a,b)=>(a.type===b.type? 0 : a.type==='credit'? -1 : 1) || b.amount-a.amount); const total=list.reduce((s,c)=>s+c.amount,0);
+  // Each category's % is of its own type's total (an expense of all expenses), as in the app.
+  const byType={credit:0, debit:0}; for(const s of list) byType[s.type]+=s.amount;
+  let ci=0, di=0; for(const s of list){ s.pct = byType[s.type]? s.amount*100/byType[s.type] : 0; s.color = s.type==='credit'? CREDIT_SHADES[ci++%CREDIT_SHADES.length] : DEBIT_SHADES[di++%DEBIT_SHADES.length]; }
   return {list,total};
 }
 function renderChart(vis, inc, exp){
   const md=$('modes'); md.innerHTML='';
-  for(const [k,lbl] of [['all','all'],['debit','expense'],['credit','income']]) md.append(el('button',{class:'pill'+(chartMode===k?' on':''), style:'padding:6px 12px', onclick:()=>{chartMode=k; render();}}, t(lbl)));
+  for(const [k,lbl] of [['debit','expense'],['credit','income'],['all','all']]) md.append(el('button',{class:'pill'+(chartMode===k?' on':''), style:'padding:6px 12px', onclick:()=>{chartMode=k; render();}}, t(lbl)));
   const {list,total}=breakdown(vis);
   const d=$('donut'), lg=$('legend'); d.innerHTML=''; lg.innerHTML='';
   if(!total){ d.append(el('div',{class:'empty'}, t('noChart'))); return; }
   // Slices under 2% together as "Others" in the ring (the list below still shows each one).
-  const ring=list.filter(s=>s.pct>=2), small=list.filter(s=>s.pct<2);
+  // "All": two slices, income against expense; the lists below show each side's categories.
+  let ring, small;
+  if(chartMode==='all'){ ring=[{cat:null, type:'credit', amount:inc, pct:total? inc*100/total:0, color:'#107552', name:t('income')}, {cat:null, type:'debit', amount:exp, pct:total? exp*100/total:0, color:'#F2B705', name:t('expense')}].filter(s=>s.amount>0);
+    ring.forEach(s=>s.count=vis.filter(x=>x.type===s.type).length); small=[]; }
+  else { ring=list.filter(s=>s.pct>=2); small=list.filter(s=>s.pct<2); }
   if(small.length){ const o={cat:null, type:null, amount:small.reduce((a,s)=>a+s.amount,0), count:small.reduce((a,s)=>a+s.count,0), color:OTHERS_COLOR}; o.pct=o.amount*100/total; ring.push(o); }
   const R=78, C=2*Math.PI*R; let off=0;
   const svg=svgEl('svg',{width:220,height:220,viewBox:'-10 -10 220 220'});
@@ -740,7 +765,9 @@ function renderChart(vis, inc, exp){
   const tx1=svgEl('text',{x:100,y:94,'text-anchor':'middle','font-size':13,fill:'currentColor',opacity:.65,'font-weight':600}); tx1.textContent=cLabel;
   const tx2=svgEl('text',{x:100,y:117,'text-anchor':'middle','font-size':17,'font-weight':800,fill: cAmount<0? 'var(--neg)':'currentColor'}); tx2.textContent=money(cAmount, chartMode==='all');
   svg.append(tx1,tx2); d.append(svg);
+  let lastType=null;
   for(const s of list){
+    if(chartMode==='all' && s.type!==lastType){ lastType=s.type; lg.append(el('div',{class:'grp'}, t(s.type==='credit'?'income':'expense'))); }
     lg.append(el('div',{class:'it', onclick:()=>openCategory(s.cat)},
       el('div',{class:'top'}, el('span',{class:'sw', style:'background:'+s.color}),
         el('div',{class:'nm'}, el('b',null,label(s.cat)), el('span',null, txCount(s.count)+' · '+nd(s.pct.toFixed(1))+'%')),
@@ -756,7 +783,7 @@ function bubble(s, x, y){
   let top = svgBox.top-box.top + y - 118; if(top<0) top = svgBox.top-box.top + y + 14;
   const canOpen = s.cat!=null;
   const b=el('div',{class:'bubble', style:`left:${left}px;top:${top}px;border-color:${s.color}`, onclick:e=>{ e.stopPropagation(); b.remove(); if(canOpen) openCategory(s.cat); }},
-    el('div',{class:'n'}, el('i',{style:'background:'+s.color}), canOpen? label(s.cat) : t('others')),
+    el('div',{class:'n'}, el('i',{style:'background:'+s.color}), canOpen? label(s.cat) : (s.name||t('others'))),
     el('div',{class:'a'}, money(s.amount)), el('div',{class:'small muted'}, nd(s.pct.toFixed(1))+'% · '+txCount(s.count)),
     canOpen? el('div',{class:'go'}, t('seeEntries')) : null);
   d.append(b);
@@ -968,7 +995,7 @@ function openEntry(existing, preset){
     el('div',{class:'rowh'}, el('h4',null,t('category')), el('button',{class:'linkbtn', type:'button', onclick:async()=>{ const c=await pickCategory({type}); if(c){ catId=c.id; drawChips(); } }}, icon('search',18), t('allSearch'))),
     chips,
     el('label',{class:'f'}, t('note')), note,
-    el('label',{class:'f'}, t('dateTime')), el('div',{class:'two'}, dIn, tIn),
+    el('label',{class:'f'}, t('dateTime')), el('div',{class:'two'}, dateBox(dIn), tIn),
     err, okMsg,
     el('div',{class:'acts'},
       el('button',{class:'btn line', type:'button', style:'flex:1', onclick:()=> editing? box.close() : save(true)}, editing? t('cancel') : t('saveNext')),
@@ -986,7 +1013,7 @@ $('addInc').onclick=()=>openEntry(null,'credit');
 function openCustom(){
   const w=periodWindow(period.kind==='custom'?period:{kind:'thisMonth'});
   const f=el('input',{type:'date', value:dateInput(w[0])}), to=el('input',{type:'date', value:dateInput(period.kind==='custom'? new Date(+w[1]-DAY/2) : new Date())});
-  const box=dialog(el('h2',null,t('customTitle')), el('div',{class:'two'}, el('div',null, el('label',{class:'f'},t('from')), f), el('div',null, el('label',{class:'f'},t('to')), to)),
+  const box=dialog(el('h2',null,t('customTitle')), el('div',{class:'two'}, el('div',null, el('label',{class:'f'},t('from')), dateBox(f)), el('div',null, el('label',{class:'f'},t('to')), dateBox(to))),
     el('div',{class:'acts'}, el('button',{class:'btn ghost', onclick:()=>box.close()}, t('cancel')),
       el('button',{class:'btn green', onclick:()=>{ let a=parseDateInput(f.value), b=parseDateInput(to.value); if(a&&b&&a>b) [a,b]=[b,a]; period={kind:'custom', from:a, to:b}; shown=200; box.close(); render(); }}, t('apply'))));
 }
@@ -995,6 +1022,18 @@ function openCustom(){
 $('btnFilter').onclick=openFilter;
 $('filterSwitch').onclick=()=>{ filterOn=!filterOn; shown=200; render(); };
 $('filterClear').onclick=()=>{ filter=EMPTY_FILTER(); filterOn=false; render(); };
+/** A date box that reads like the app ("16 December 2026") instead of the browser's mm/dd/yyyy;
+ *  a click opens the browser's own calendar. The <input> inside still holds the value. */
+function dateBox(inp){
+  const lbl=el('span'); const show=()=>{ const d=parseDateInput(inp.value); lbl.textContent = d? fmtDateLong(d) : t('pickDate'); };
+  inp.addEventListener('change',show); inp.addEventListener('input',show); show();
+  if(typeof inp.showPicker!=='function') return inp;
+  inp.classList.add('dhide'); inp.tabIndex=-1;
+  const b=el('button',{type:'button', class:'datebtn', onclick:()=>{ try{ inp.showPicker(); }catch(e){ inp.classList.remove('dhide'); inp.focus(); } }}, icon('cal',18), lbl);
+  return el('span',{class:'datewrap'}, b, inp);
+}
+/** Filter part on/off: a tick box, as in the app's filter. */
+function ck(v,on){ const c=el('input',{type:'checkbox', checked:v}); c.onchange=()=>on(c.checked); c.set=x=>{ c.checked=x; }; return c; }
 function sw(v,on){ const c=el('button',{class:'switch'+(v?' on':''), type:'button'}); c.onclick=()=>{ v=!v; c.classList.toggle('on',v); on(v); }; c.set=x=>{ v=x; c.classList.toggle('on',x); }; return c; }
 /** Category checklist: main categories with their sub-categories under them. */
 function catChecklist(selected, onChange){
@@ -1015,19 +1054,19 @@ function openFilter(){
   const from=el('input',{type:'date', value: f.from? dateInput(f.from) : (w[0]? dateInput(w[0]) : '')});
   const to=el('input',{type:'date', value: f.to? dateInput(f.to) : (w[1]? dateInput(new Date(+w[1]-DAY/2)) : '')});
   const tseg=el('div',{class:'seg'});
-  const tSw=sw(f.useType, v=>f.useType=v);
+  const tSw=ck(f.useType, v=>f.useType=v);
   const drawT=()=>{ tseg.innerHTML=''; for(const [k,l] of [['both','both'],['credit','incomeOnly'],['debit','expenseOnly']]) tseg.append(el('button',{type:'button', class: f.type===k?'on':'', onclick:()=>{f.type=k; f.useType=k!=='both'; tSw.set(f.useType); drawT();}}, t(l))); };
   drawT();
-  const cSw=sw(f.useCats, v=>f.useCats=v);
+  const cSw=ck(f.useCats, v=>f.useCats=v);
   const cl=catChecklist(f.cats, ()=>{ f.useCats=f.cats.size>0; cSw.set(f.useCats); });
   const note=el('input',{type:'text', value:f.note});
-  const nSw=sw(f.useNote, v=>f.useNote=v);
+  const nSw=ck(f.useNote, v=>f.useNote=v);
   note.addEventListener('input',()=>{ f.note=note.value; f.useNote=!!note.value.trim(); nSw.set(f.useNote); });
-  const dSw=sw(f.useDate, v=>f.useDate=v);
+  const dSw=ck(f.useDate, v=>f.useDate=v);
   [from,to].forEach(x=>x.addEventListener('change',()=>{ f.useDate=true; dSw.set(true); }));
-  const sec=(title,s,...body)=>el('div',{class:'fsec'}, el('div',{class:'h'}, el('span',null,title), s), ...body);
+  const sec=(title,s,...body)=>el('div',{class:'fsec'}, el('div',{class:'h'}, el('label',null, s, el('span',null,title))), ...body);
   const box=dialog(el('h2',null,t('filterTitle')),
-    sec(t('date'), dSw, el('div',{class:'two'}, el('div',null, el('label',{class:'f'},t('from')), from), el('div',null, el('label',{class:'f'},t('to')), to))),
+    sec(t('date'), dSw, el('div',{class:'two'}, el('div',null, el('label',{class:'f'},t('from')), dateBox(from)), el('div',null, el('label',{class:'f'},t('to')), dateBox(to)))),
     sec(t('type'), tSw, tseg),
     sec(t('category'), cSw, cl.search, cl.list, el('div',{style:'display:flex;gap:6px;margin-top:6px'},
       el('button',{class:'linkbtn', type:'button', onclick:()=>{ data.categories.forEach(c=>f.cats.add(c.id)); f.useCats=true; cSw.set(true); cl.draw(); }}, t('all')),
@@ -1118,7 +1157,7 @@ function openReport(){
   const now=new Date();
   const from=el('input',{type:'date', value:dateInput(new Date(now.getFullYear(),now.getMonth(),1))}), to=el('input',{type:'date', value:dateInput(now)});
   const segOf=(opts, get, set)=>{ const s=el('div',{class:'seg'}); const d=()=>{ s.innerHTML=''; for(const [k,l] of opts) s.append(el('button',{type:'button', class:get()===k?'on':'', onclick:()=>{ set(k); d(); drawMore(); }}, t(l))); }; d(); return s; };
-  const custom=el('div',{class:'two', style:'margin-top:8px'}, from, to);
+  const custom=el('div',{class:'two', style:'margin-top:8px'}, dateBox(from), dateBox(to));
   const cl=catChecklist(cats, ()=>{});
   const more=el('div');
   const help=el('div',{class:'hint'});

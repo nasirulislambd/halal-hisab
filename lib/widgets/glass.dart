@@ -282,8 +282,11 @@ class BigButton extends StatelessWidget {
     this.color,
     this.textColor = Colors.white,
     this.height = 54,
+    this.tooltip,
   });
 
+  /// Shown on mouse hover, e.g. the keyboard shortcut in the Windows app.
+  final String? tooltip;
   final String label;
   final VoidCallback? onTap;
   final IconData? icon;
@@ -296,7 +299,7 @@ class BigButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final bigText = MediaQuery.textScalerOf(context).scale(10) > 12;
-    return Opacity(
+    final button = Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Container(
         height: height,
@@ -341,6 +344,7 @@ class BigButton extends StatelessWidget {
         ),
       ),
     );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }
 
@@ -386,14 +390,17 @@ class GlassPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: floating,
-        appBar: AppBar(title: Text(title), actions: [...actions, const SizedBox(width: 8)]),
-        // On a wide window (the Windows app) pages keep a readable width in the middle.
-        body: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: body),
+      // On a wide window (the Windows app) pages keep a readable width in the middle; the title,
+      // the page's buttons and its round + button line up with that column, not the window edges.
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            floatingActionButton: floating,
+            appBar: AppBar(title: Text(title), actions: [...actions, const SizedBox(width: 8)]),
+            body: body,
+          ),
         ),
       ),
     );

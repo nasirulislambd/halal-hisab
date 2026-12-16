@@ -230,24 +230,33 @@ class BalanceHero extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        tr('ব্যালেন্স', 'Balance'),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          tr('ব্যালেন্স', 'Balance'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          txnCount(count),
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 170),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            txnCount(count),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ],
@@ -302,6 +311,7 @@ class BalanceHero extends StatelessWidget {
                           color: AppColors.brandGold,
                           textColor: AppColors.ink,
                           height: compact ? 44 : 50,
+                          tooltip: usesMouse ? 'Ctrl+E' : null,
                           onTap: () => showEntrySheet(context, type: TxType.debit),
                         ),
                       ),
@@ -313,6 +323,7 @@ class BalanceHero extends StatelessWidget {
                           color: AppColors.limeGreen,
                           textColor: AppColors.forest,
                           height: compact ? 44 : 50,
+                          tooltip: usesMouse ? 'Ctrl+I' : null,
                           onTap: () => showEntrySheet(context, type: TxType.credit),
                         ),
                       ),
