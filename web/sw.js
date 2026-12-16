@@ -35,6 +35,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // Google Drive etc.: never cached
   if (url.pathname.endsWith('/sw.js')) return;
 
+  // The About and Privacy Policy pages are plain pages, not the app: always from the site.
+  if (/^\/(about|privacy)(\.html|\/)?$/.test(url.pathname)) return;
+
   // Opening the app (any address of it): the start page from the copy.
   if (req.mode === 'navigate') {
     event.respondWith(

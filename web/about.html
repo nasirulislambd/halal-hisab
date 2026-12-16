@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Halal Hisab - private, ad-free money tracker</title>
+  <meta name="description" content="Halal Hisab: a private, ad-free personal income and expense tracker for Android, Windows and the web. Your data stays on your device.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#F3F6F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#060A08" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <style>
+    :root { --bg: #F3F6F1; --card: #FFFFFF; --text: #14201A; --muted: #4E5E55; --brand: #107552; --line: #DCE5DD; --soft: #E8F3EC; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #060A08; --card: #101814; --text: #E7EFEA; --muted: #A3B4AA; --brand: #5DD39E; --line: #22302A; --soft: #13251C; }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+    header img { width: 52px; height: 52px; border-radius: 12px; }
+    header a { color: inherit; text-decoration: none; }
+    .name { font-weight: 800; font-size: 20px; color: var(--brand); }
+    h1 { font-size: 30px; line-height: 1.25; margin: 18px 0 4px; }
+    h2 { font-size: 20px; margin: 34px 0 8px; color: var(--brand); }
+    h3 { font-size: 16px; margin: 20px 0 4px; }
+    p, li { color: var(--text); }
+    .muted { color: var(--muted); }
+    a { color: var(--brand); }
+    ul { padding-left: 22px; }
+    li { margin: 4px 0; }
+    code { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+    .summary { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 6px 20px; margin: 22px 0; }
+    .summary li { margin: 8px 0; }
+    footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+    footer a { margin-right: 16px; }
+    .lead { font-size: 18px; color: var(--muted); margin-top: 4px; }
+    .btn { display: inline-block; background: var(--brand); color: #fff; font-weight: 700; text-decoration: none;
+      padding: 12px 22px; border-radius: 999px; margin: 10px 10px 0 0; }
+    @media (prefers-color-scheme: dark) { .btn { color: #06140D; } }
+    .btn.ghost { background: transparent; color: var(--brand); border: 1.5px solid var(--brand); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icons/Icon-192.png" alt="">
+  </header>
+
+  <h1>Halal Hisab</h1>
+  <p class="lead">A private, ad-free personal income and expense tracker. Your data stays on your device.</p>
+  <p>
+    <a class="btn" href="/">Open the web app</a>
+    <a class="btn ghost" href="/privacy">Privacy Policy</a>
+  </p>
+
+  <h2>What it does</h2>
+  <ul>
+    <li>Add debit and credit entries with amount, date and time, category and note.</li>
+    <li>See your balance for all time, this week, this month, last month, this year or any date range, with a chart by category.</li>
+    <li>Create your own categories and sub-categories, filter and search your entries.</li>
+    <li>Make PDF and Excel reports, and import old records from CSV, Excel or PDF files.</li>
+    <li>English or Bangla, light or dark, with an optional app lock.</li>
+  </ul>
+
+  <h2>Where it runs</h2>
+  <ul>
+    <li><strong>Android</strong> app.</li>
+    <li><strong>Windows</strong> app.</li>
+    <li><strong>Web version</strong> on this site, which can be added to the iPhone Home Screen and works offline.</li>
+  </ul>
+
+  <h2>Your privacy</h2>
+  <p>Halal Hisab has no server and no accounts. Everything you enter is saved on your own device. No ads, no analytics, no tracking.</p>
+  <p>Google Drive is optional. If you turn on backup or sync, the app signs in with your Google account and asks only for permission to its own files in your Drive (the <code>drive.file</code> permission), to save backups and keep your phone, computer and web version on the same data. It cannot see any other file in your Drive. Read the full <a href="/privacy">Privacy Policy</a>.</p>
+
+  <h2>Contact</h2>
+  <p><a href="mailto:__CONTACT_EMAIL__">__CONTACT_EMAIL__</a></p>
+
+  <footer>
+    <a href="/privacy">Privacy Policy</a>
+    <a href="/">Open the web app</a>
+  </footer>
+</main>
+</body>
+</html>

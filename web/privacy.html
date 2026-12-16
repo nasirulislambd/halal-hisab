@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Privacy Policy - Halal Hisab</title>
+  <meta name="description" content="Privacy policy of Halal Hisab, a private, ad-free personal income and expense tracker. Your data stays on your device.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#F3F6F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#060A08" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <style>
+    :root { --bg: #F3F6F1; --card: #FFFFFF; --text: #14201A; --muted: #4E5E55; --brand: #107552; --line: #DCE5DD; --soft: #E8F3EC; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #060A08; --card: #101814; --text: #E7EFEA; --muted: #A3B4AA; --brand: #5DD39E; --line: #22302A; --soft: #13251C; }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+    header img { width: 52px; height: 52px; border-radius: 12px; }
+    header a { color: inherit; text-decoration: none; }
+    .name { font-weight: 800; font-size: 20px; color: var(--brand); }
+    h1 { font-size: 30px; line-height: 1.25; margin: 18px 0 4px; }
+    h2 { font-size: 20px; margin: 34px 0 8px; color: var(--brand); }
+    h3 { font-size: 16px; margin: 20px 0 4px; }
+    p, li { color: var(--text); }
+    .muted { color: var(--muted); }
+    a { color: var(--brand); }
+    ul { padding-left: 22px; }
+    li { margin: 4px 0; }
+    code { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+    .summary { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 6px 20px; margin: 22px 0; }
+    .summary li { margin: 8px 0; }
+    footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+    footer a { margin-right: 16px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <a href="/about"><img src="/icons/Icon-192.png" alt=""></a>
+    <a href="/about" class="name">Halal Hisab</a>
+  </header>
+
+  <h1>Privacy Policy</h1>
+  <p class="muted">Effective date: 16 December 2026</p>
+
+  <p>Halal Hisab is a personal, ad-free income and expense tracker made by an independent developer. It comes as an Android app, a Windows app and a web version at <a href="https://halal-hisab.pages.dev/">halal-hisab.pages.dev</a>. This policy covers all three. In it, "we" means the developer of Halal Hisab and "you" means the person using it.</p>
+
+  <div class="summary">
+    <ul>
+      <li><strong>Your data stays on your device.</strong> Halal Hisab has no server and no user accounts. We never receive, see or store your entries.</li>
+      <li><strong>Google Drive is optional.</strong> Only if you turn on backup or sync, the app saves its own files in your own Google Drive. It can only see the files it created, nothing else in your Drive.</li>
+      <li><strong>No ads, no analytics, no tracking.</strong> Nothing is sold or shared with anyone.</li>
+      <li><strong>You are in control.</strong> You can turn Google Drive off, revoke access, and delete everything at any time.</li>
+    </ul>
+  </div>
+
+  <h2>1. Information the app keeps</h2>
+  <p>Halal Hisab only keeps what you put into it:</p>
+  <ul>
+    <li>Your entries: amount, date and time, debit or credit, category and an optional note.</li>
+    <li>The categories and sub-categories you create.</li>
+    <li>Your settings, such as language, digits, theme, filters and your backup and sync choices.</li>
+    <li>If you set an app lock: a salted hash of your PIN, never the PIN itself.</li>
+    <li>If you turn on Google Drive backup or sync: the email address of the Google account you connected, so the app can show you which account it uses.</li>
+  </ul>
+  <p>The app does not ask for your name, phone number, contacts, location, photos, camera or microphone.</p>
+
+  <h2>2. Where your data is stored</h2>
+  <p>Everything is stored locally, on the device where you use the app:</p>
+  <ul>
+    <li><strong>Android app:</strong> in the app's private storage on your phone.</li>
+    <li><strong>Windows app:</strong> in the app's folder in your Windows user profile.</li>
+    <li><strong>Web version:</strong> in your browser's storage for this site (IndexedDB / Origin Private File System and local storage), on that device only.</li>
+  </ul>
+  <p>We do not run any server that holds user data, so we have no copy of your data and cannot see it.</p>
+
+  <h2>3. Google sign-in and Google Drive</h2>
+  <p>Google Drive backup and phone/computer sync are optional and off until you turn them on. When you turn one of them on, Google asks for your permission. The only permission Halal Hisab asks for is:</p>
+  <ul>
+    <li><code>https://www.googleapis.com/auth/drive.file</code>: "See, edit, create and delete only the specific Google Drive files you use with this app."</li>
+  </ul>
+  <p>With this permission the app can only reach files and folders it created itself. It cannot see, read or change any other file in your Google Drive.</p>
+
+  <h3>What the app does with this access</h3>
+  <ul>
+    <li><strong>Backup:</strong> creates a folder named <code>Halal Hisab Backup</code> in your Drive and saves full backups of your data in it as files named <code>halal_hisab_backup_&lt;date&gt;.json</code>, on the schedule you choose (daily, every 3 days, weekly or monthly). It lists these files so you can restore one, keeps the latest 10, and deletes older backup files that it made itself.</li>
+    <li><strong>Sync:</strong> keeps one file, <code>Halal Hisab Backup/halal_hisab_sync.json</code>, which your phone, your computer and the web version read and update so they all show the same data.</li>
+    <li><strong>Account email:</strong> reads the email address of the connected Google account (through the Google Drive API) only to show you which account is connected. It is kept on your device.</li>
+  </ul>
+  <p>These files go directly between your device and Google. They never pass through any server of ours, and we cannot read them. They are stored in your Google Drive under <a href="https://policies.google.com/privacy">Google's Privacy Policy</a>, and the app does not encrypt them separately, so anyone with access to your Google account can open them.</p>
+
+  <h3>How the sign-in is kept</h3>
+  <ul>
+    <li><strong>Android:</strong> sign-in is handled by Google Play services on your phone.</li>
+    <li><strong>Windows:</strong> the Google sign-in is saved on your computer, encrypted with Windows' own data protection (DPAPI) for your Windows user only.</li>
+    <li><strong>Web version:</strong> a short-lived access token (valid for one hour) is kept in your browser's local storage for this site. Google may set its own cookies on its sign-in page.</li>
+  </ul>
+  <p>When you turn off both backup and sync, the app removes its sign-in from your device and asks Google to revoke its access.</p>
+
+  <h3>Google API Services User Data Policy</h3>
+  <p>Halal Hisab's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Google user data is used only to provide the backup and sync features you turn on. It is never used for advertising, never sold, never transferred to anyone else, never used to train AI models, and no human reads it.</p>
+
+  <h2>4. Other features</h2>
+  <ul>
+    <li><strong>Use from PC (Android app):</strong> when you turn it on, the phone app runs a small web page on your own WiFi network so a computer on the same network can open it with a 4-digit code. Your data stays inside your local network and is not sent to the internet. It runs only while you keep it on.</li>
+    <li><strong>Import:</strong> CSV, Excel and PDF files you import are read on your device. They are not uploaded anywhere.</li>
+    <li><strong>AI prompt for import:</strong> the app can show you a ready-made text (prompt) that you may copy into an AI tool of your own choice to convert a file. The app itself never sends your data to any AI service. If you choose to paste your data into such a service, that service's own privacy policy applies.</li>
+    <li><strong>Reports, export and sharing:</strong> PDF, Excel and backup files are made on your device. They only go where you send them yourself, for example through your phone's share menu.</li>
+    <li><strong>App lock:</strong> fingerprint or face unlock is handled by your device's own system. The app never receives your fingerprint or face data.</li>
+  </ul>
+
+  <h2>5. What we do not do</h2>
+  <ul>
+    <li>No ads, no analytics, no tracking, no crash reporting and no third-party SDKs that collect data.</li>
+    <li>No selling, renting or sharing of your data with anyone.</li>
+    <li>The app does not use the internet except for Google Drive and Google sign-in (and, for the web version, loading the app's own files from this site).</li>
+  </ul>
+
+  <h2>6. The website</h2>
+  <p>The web version and these pages are hosted on Cloudflare Pages. Like any web host, Cloudflare may process technical information such as your IP address to deliver and protect the site, under <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's Privacy Policy</a>. This site sets no cookies of its own and we do not use any such information to identify or track you. The web version keeps a copy of its own app files in your browser so it works offline; your data is not part of that copy.</p>
+
+  <h2>7. Android permissions</h2>
+  <ul>
+    <li><strong>Internet:</strong> for Google Drive backup and sync, and for Use from PC on your local network.</li>
+    <li><strong>Notifications and foreground service:</strong> to show that Use from PC is running while it is on.</li>
+    <li><strong>Biometric:</strong> to open the app lock with your fingerprint or face, if you choose.</li>
+    <li><strong>Wake lock:</strong> to keep Use from PC available while it is on.</li>
+  </ul>
+
+  <h2>8. How to delete your data</h2>
+  <ul>
+    <li><strong>Single entries or categories:</strong> delete them inside the app.</li>
+    <li><strong>Everything on a device:</strong> uninstall the Android or Windows app, or, for the web version, clear this site's data in your browser settings (on iPhone: Settings &gt; Safari &gt; Advanced &gt; Website Data, or delete the Home Screen app).</li>
+    <li><strong>Backups and sync file in Google Drive:</strong> delete the <code>Halal Hisab Backup</code> folder from your Google Drive.</li>
+    <li><strong>Google access:</strong> turn off backup and sync in the app, or remove Halal Hisab at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a> at any time.</li>
+  </ul>
+  <p>Because we never hold a copy of your data, there is nothing to delete on our side.</p>
+
+  <h2>9. Security</h2>
+  <p>Data stays on your device, protected by your device's own security and the optional app lock. Connections to Google use HTTPS. The app asks only for the narrow <code>drive.file</code> permission, so it cannot reach the rest of your Drive.</p>
+
+  <h2>10. Children</h2>
+  <p>Halal Hisab is not directed at children under 13 and does not knowingly collect information from them.</p>
+
+  <h2>11. Changes to this policy</h2>
+  <p>If this policy changes, the new version will be posted on this page with a new effective date. If the app ever starts using data in a new way, this page will say so before that version is released.</p>
+
+  <h2>12. Contact</h2>
+  <p>Questions about this policy or your data: <a href="mailto:__CONTACT_EMAIL__">__CONTACT_EMAIL__</a></p>
+
+  <footer>
+    <a href="/about">About Halal Hisab</a>
+    <a href="/">Open the web app</a>
+  </footer>
+</main>
+</body>
+</html>
