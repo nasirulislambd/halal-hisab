@@ -8,8 +8,9 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 
-// Keep in step with `version:` in pubspec.yaml (the shown name; the build number comes from CI).
-const appVersion = '1.0.0';
+/// Shown in Settings. test/app_version_test.dart fails when it differs from pubspec.yaml,
+/// so it cannot be forgotten again.
+const appVersion = '1.0.1';
 
 /// Settings: language, digits, theme and privacy information.
 class SettingsScreen extends StatelessWidget {

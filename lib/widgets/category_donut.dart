@@ -18,12 +18,16 @@ class CategoryDonut extends StatefulWidget {
     required this.slices,
     required this.centerLabel,
     required this.centerAmount,
+    this.signed = false,
     this.onTapCategory,
   });
 
   final List<CategorySlice> slices;
   final String centerLabel;
   final int centerAmount;
+
+  /// Show + or − before the middle amount (the balance), like the balance card does.
+  final bool signed;
   final ValueChanged<int>? onTapCategory;
 
   static const double minPercent = 2;
@@ -90,73 +94,84 @@ class _CategoryDonutState extends State<CategoryDonut> {
 
     final sel = _selected != null && _selected! < shown.length ? shown[_selected!] : null;
 
-    return AspectRatio(
-      aspectRatio: 1.3,
-      child: LayoutBuilder(
-        builder: (context, box) => Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            PieChart(
-              PieChartData(
-                sectionsSpace: 3,
-                centerSpaceRadius: 78,
-                startDegreeOffset: -90,
-                pieTouchData: PieTouchData(
-                  touchCallback: (event, response) {
-                    if (event is! FlTapUpEvent) return;
-                    final i = response?.touchedSection?.touchedSectionIndex ?? -1;
-                    if (i < 0 || i >= shown.length) {
-                      _select(null, Offset.zero);
-                      return;
-                    }
-                    _select(i == _selected ? null : i, event.localPosition);
-                  },
-                ),
-                sections: [
-                  for (var k = 0; k < shown.length; k++)
-                    PieChartSectionData(
-                      value: shown[k].amount.toDouble(),
-                      color: shown[k].color.withValues(alpha: sel == null || _selected == k ? 1 : 0.45),
-                      radius: _selected == k ? 42 : 34,
-                      showTitle: shown[k].percent >= 8,
-                      title: '${nd(shown[k].percent.toStringAsFixed(0))}%',
-                      titleStyle: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: _onColor(shown[k].color),
+    // With a very large phone font the % labels and the middle amount would run into each
+    // other, so the chart's own small texts grow only a little; the lists below grow fully.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: AspectRatio(
+        aspectRatio: 1.3,
+        child: LayoutBuilder(
+          builder: (context, box) => Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              PieChart(
+                PieChartData(
+                  sectionsSpace: 3,
+                  centerSpaceRadius: 78,
+                  startDegreeOffset: -90,
+                  pieTouchData: PieTouchData(
+                    touchCallback: (event, response) {
+                      if (event is! FlTapUpEvent) return;
+                      final i = response?.touchedSection?.touchedSectionIndex ?? -1;
+                      if (i < 0 || i >= shown.length) {
+                        _select(null, Offset.zero);
+                        return;
+                      }
+                      _select(i == _selected ? null : i, event.localPosition);
+                    },
+                  ),
+                  sections: [
+                    for (var k = 0; k < shown.length; k++)
+                      PieChartSectionData(
+                        value: shown[k].amount.toDouble(),
+                        color: shown[k].color.withValues(alpha: sel == null || _selected == k ? 1 : 0.45),
+                        radius: _selected == k ? 42 : 34,
+                        showTitle: shown[k].percent >= 8,
+                        title: '${nd(shown[k].percent.toStringAsFixed(0))}%',
+                        titleStyle: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _onColor(shown[k].color),
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  centerLabel,
-                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, fontWeight: FontWeight.w600),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                SizedBox(
-                  width: 140,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      formatMoney(centerAmount, withSymbol: true),
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                        color: centerAmount < 0 ? AppColors.negative(context) : scheme.onSurface,
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 130,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        centerLabel,
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            if (sel != null) _bubble(context, sel, box, onTapCategory),
-          ],
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    width: 130,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatMoney(centerAmount, withSymbol: true, showPlus: widget.signed),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          color: centerAmount < 0 ? AppColors.negative(context) : scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (sel != null) _bubble(context, sel, box, onTapCategory),
+            ],
+          ),
         ),
       ),
     );
@@ -233,7 +248,12 @@ class _CategoryDonutState extends State<CategoryDonut> {
                 ),
                 if (canOpen)
                   Text(
-                    tr('চাপ দিয়ে এন্ট্রিগুলো দেখুন ›', 'Tap to see the entries ›'),
+                    tapTr(
+                      'চাপ দিয়ে এন্ট্রিগুলো দেখুন ›',
+                      'Tap to see the entries ›',
+                      'ক্লিক করে এন্ট্রিগুলো দেখুন ›',
+                      'Click to see the entries ›',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.brandGreen),

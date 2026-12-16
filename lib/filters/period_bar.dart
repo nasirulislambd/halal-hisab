@@ -20,42 +20,55 @@ class PeriodBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                for (final k in PeriodKind.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _PeriodChip(
-                      label: k.label,
-                      icon: k == PeriodKind.custom ? Icons.calendar_month_rounded : null,
-                      selected: !overridden && state.period.kind == k,
-                      enabled: !overridden,
-                      onTap: () => _select(context, state, k),
+          // The right edge fades out, so it is clear that the row scrolls to more chips.
+          ShaderMask(
+            shaderCallback: (r) => const LinearGradient(
+              colors: [Colors.black, Colors.black, Colors.transparent],
+              stops: [0, 0.9, 1],
+            ).createShader(r),
+            blendMode: BlendMode.dstIn,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  for (final k in PeriodKind.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _PeriodChip(
+                        label: k.label,
+                        icon: k == PeriodKind.custom ? Icons.calendar_month_rounded : null,
+                        selected: !overridden && state.period.kind == k,
+                        enabled: !overridden,
+                        onTap: () => _select(context, state, k),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          // "All time" needs no "All dates" line under it.
+          if (overridden || state.period.kind != PeriodKind.all)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 8, 16, 0),
+              child: Row(
+                children: [
+                  Icon(Icons.date_range_rounded, size: 15, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      overridden
+                          ? tr(
+                              'ফিল্টারের তারিখ: ${state.window.describe()}',
+                              'Filter dates: ${state.window.describe()}',
+                            )
+                          : state.window.describe(),
+                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 8, 16, 0),
-            child: Row(
-              children: [
-                Icon(Icons.date_range_rounded, size: 15, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    overridden
-                        ? tr('ফিল্টারের তারিখ: ${state.window.describe()}', 'Filter dates: ${state.window.describe()}')
-                        : state.window.describe(),
-                    style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -129,7 +142,7 @@ class _PeriodChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(22),
             onTap: enabled ? onTap : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

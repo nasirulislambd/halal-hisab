@@ -83,9 +83,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
                     child: Text(
-                      tr(
+                      tapTr(
                         'বেশি ব্যবহৃত আগে। কোনো ক্যাটাগরিতে চাপ দিয়ে সাব-ক্যাটাগরি যোগ, অন্য ক্যাটাগরিতে সরানো বা মার্জ করুন।',
                         'Most used first. Tap a category to add a sub-category, move it or merge it.',
+                        'বেশি ব্যবহৃত আগে। কোনো ক্যাটাগরিতে ক্লিক করে সাব-ক্যাটাগরি যোগ, অন্য ক্যাটাগরিতে সরানো বা মার্জ করুন।',
+                        'Most used first. Click a category to add a sub-category, move it or merge it.',
                       ),
                       style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),

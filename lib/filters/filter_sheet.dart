@@ -240,8 +240,14 @@ class _FilterSheetState extends State<FilterSheet> {
                     icon: const Icon(Icons.check),
                     label: Text(
                       f.isEmpty
-                          ? tr('ফিল্টার ছাড়া দেখুন', 'Show without filter')
-                          : tr('ফিল্টার চালু করুন', 'Apply filter'),
+                          ? tr('সব লেনদেন দেখুন', 'Show all transactions')
+                          : () {
+                              final n = AppScope.read(context).countWith(f);
+                              return tr(
+                                '${nd(n)}টি লেনদেন দেখুন',
+                                n == 1 ? 'Show 1 transaction' : 'Show $n transactions',
+                              );
+                            }(),
                     ),
                   ),
                 ),
@@ -279,7 +285,8 @@ class _FilterSheetState extends State<FilterSheet> {
               ),
               AnimatedOpacity(
                 duration: const Duration(milliseconds: 150),
-                opacity: value ? 1 : 0.45,
+                // Not greyed out like a disabled control: using it switches the part on.
+                opacity: value ? 1 : 0.82,
                 child: Padding(padding: const EdgeInsets.only(left: 12), child: child),
               ),
             ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import '../entry/entry_sheet.dart';
+import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -18,7 +19,7 @@ class OverviewScreen extends StatefulWidget {
 }
 
 class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAliveClientMixin {
-  ChartMode mode = ChartMode.all;
+  ChartMode mode = ChartMode.debit;
 
   @override
   bool get wantKeepAlive => true;
@@ -32,65 +33,165 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
   Widget build(BuildContext context) {
     super.build(context);
     final state = AppScope.of(context);
-    final slices = state.breakdown(mode);
     final credit = state.totalCredit;
     final debit = state.totalDebit;
     final text = Theme.of(context).textTheme;
-
+    final slices = state.breakdown(mode);
+    // "All": the circle shows income against expense; the lists below keep the two apart.
+    final ring = mode == ChartMode.all
+        ? [
+            if (credit > 0)
+              CategorySlice(categoryId: null, name: tr('আয়', 'Income'), type: TxType.credit, amount: credit, count: 0)
+                ..percent = credit * 100 / (credit + debit)
+                ..color = AppColors.brandGreen,
+            if (debit > 0)
+              CategorySlice(categoryId: null, name: tr('খরচ', 'Expense'), type: TxType.debit, amount: debit, count: 0)
+                ..percent = debit * 100 / (credit + debit)
+                ..color = AppColors.brandGold,
+          ]
+        : slices;
     final (centerLabel, centerAmount) = switch (mode) {
       ChartMode.all => (tr('ব্যালেন্স', 'Balance'), credit - debit),
       ChartMode.debit => (tr('মোট খরচ', 'Total expense'), debit),
       ChartMode.credit => (tr('মোট আয়', 'Total income'), credit),
     };
-
+    final expenses = slices.where((s) => s.type == TxType.debit).toList();
+    final incomes = slices.where((s) => s.type == TxType.credit).toList();
+    final firstRun = state.loaded && state.allTransactions.isEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
       children: [
         BalanceHero(credit: credit, debit: debit, count: state.visible.length),
         const SizedBox(height: 16),
-        Glass(
-          radius: 26,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(tr('ক্যাটাগরি অনুযায়ী', 'By category'), style: text.titleMedium),
-              const SizedBox(height: 12),
-              PillToggle<ChartMode>(
-                values: ChartMode.values,
-                selected: mode,
-                label: (m) => m.label,
-                onChanged: (m) => setState(() => mode = m),
-                dense: true,
-              ),
-              if (slices.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 52),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Icon(Icons.pie_chart_outline_rounded, size: 48, color: Theme.of(context).colorScheme.outline),
-                        const SizedBox(height: 10),
-                        Text(tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')),
-                      ],
-                    ),
-                  ),
-                )
-              else ...[
-                const SizedBox(height: 8),
-                CategoryDonut(
-                  slices: slices,
-                  centerLabel: centerLabel,
-                  centerAmount: centerAmount,
-                  onTapCategory: _openCategory,
+        if (firstRun)
+          const FirstRunCard()
+        else
+          Glass(
+            radius: 26,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tr('ক্যাটাগরি অনুযায়ী', 'By category'), style: text.titleMedium),
+                const SizedBox(height: 12),
+                PillToggle<ChartMode>(
+                  values: ChartMode.values,
+                  selected: mode,
+                  label: (m) => m.label,
+                  onChanged: (m) => setState(() => mode = m),
+                  dense: true,
                 ),
-                const SizedBox(height: 4),
-                for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                if (ring.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 52),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Icon(Icons.pie_chart_outline_rounded, size: 48, color: Theme.of(context).colorScheme.outline),
+                          const SizedBox(height: 10),
+                          Text(switch (mode) {
+                            ChartMode.debit => tr('এই সময়ে কোনো খরচ নেই', 'No expenses in this period'),
+                            ChartMode.credit => tr('এই সময়ে কোনো আয় নেই', 'No income in this period'),
+                            ChartMode.all => tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period'),
+                          }, textAlign: TextAlign.center),
+                        ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  const SizedBox(height: 8),
+                  CategoryDonut(
+                    slices: ring,
+                    centerLabel: centerLabel,
+                    centerAmount: centerAmount,
+                    signed: mode == ChartMode.all,
+                    onTapCategory: _openCategory,
+                  ),
+                  const SizedBox(height: 4),
+                  if (mode == ChartMode.all) ...[
+                    if (expenses.isNotEmpty) _GroupLabel(tr('খরচ', 'Expense'), debit),
+                    for (final s in expenses) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    if (incomes.isNotEmpty) _GroupLabel(tr('আয়', 'Income'), credit),
+                    for (final s in incomes) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                  ] else
+                    for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
       ],
+    );
+  }
+}
+
+/// "Expense · 29,170 ৳" above that part of the list in the "All" view.
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.label, this.amount);
+  final String label;
+  final int amount;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          Text(
+            formatMoney(amount, withSymbol: true),
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown instead of the chart before the first transaction: what to do first.
+class FirstRunCard extends StatelessWidget {
+  const FirstRunCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Glass(
+      radius: 26,
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr('হালাল হিসাবে স্বাগতম', 'Welcome to Halal Hisab'), style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(
+            tr(
+              'প্রথম লেনদেনটা যোগ করুন। ক্যাটাগরি যোগ করার সময়ই বানিয়ে নিতে পারবেন। পুরনো হিসাব থাকলে ইমপোর্ট বা Drive থেকে রিস্টোর করুন।',
+              'Add your first transaction; you can make categories while adding it. Have old records? Import them or restore a Drive backup.',
+            ),
+            style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45),
+          ),
+          const SizedBox(height: 16),
+          BigButton(
+            label: tr('প্রথম লেনদেন যোগ করুন', 'Add your first transaction'),
+            icon: Icons.add_rounded,
+            onTap: () => showEntrySheet(context, type: TxType.debit),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
+              icon: const Icon(Icons.file_upload_outlined),
+              label: Text(tr('ইমপোর্ট বা রিস্টোর', 'Import or restore'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -105,6 +206,8 @@ class BalanceHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final balance = credit - debit;
+    // Small phones (under 700 points tall) get a shorter card, so the chart is still in view.
+    final compact = MediaQuery.sizeOf(context).height < 700;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
@@ -121,7 +224,7 @@ class BalanceHero extends StatelessWidget {
             Positioned(right: -60, top: -70, child: _glow(220, AppColors.limeGreen.withValues(alpha: 0.35))),
             Positioned(left: -40, bottom: -90, child: _glow(200, AppColors.brandGold.withValues(alpha: 0.22))),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+              padding: compact ? const EdgeInsets.fromLTRB(18, 14, 18, 14) : const EdgeInsets.fromLTRB(22, 20, 22, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -130,7 +233,7 @@ class BalanceHero extends StatelessWidget {
                       Text(
                         tr('ব্যালেন্স', 'Balance'),
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
+                          color: Colors.white.withValues(alpha: 0.9),
                           fontSize: 14.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -157,7 +260,7 @@ class BalanceHero extends StatelessWidget {
                       formatMoney(balance, withSymbol: true, showPlus: true),
                       style: TextStyle(
                         color: balance < 0 ? AppColors.brandGold : Colors.white,
-                        fontSize: 38,
+                        fontSize: compact ? 31 : 38,
                         height: 1.15,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -1,
@@ -165,11 +268,12 @@ class BalanceHero extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  SizedBox(height: compact ? 10 : 16),
                   Row(
                     children: [
                       Expanded(
                         child: _Stat(
+                          compact: compact,
                           label: tr('আয়', 'Income'),
                           amount: credit,
                           icon: Icons.south_west_rounded,
@@ -179,6 +283,7 @@ class BalanceHero extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: _Stat(
+                          compact: compact,
                           label: tr('খরচ', 'Expense'),
                           amount: debit,
                           icon: Icons.north_east_rounded,
@@ -187,7 +292,7 @@ class BalanceHero extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  SizedBox(height: compact ? 10 : 14),
                   Row(
                     children: [
                       Expanded(
@@ -196,7 +301,7 @@ class BalanceHero extends StatelessWidget {
                           icon: Icons.remove_rounded,
                           color: AppColors.brandGold,
                           textColor: AppColors.ink,
-                          height: 50,
+                          height: compact ? 44 : 50,
                           onTap: () => showEntrySheet(context, type: TxType.debit),
                         ),
                       ),
@@ -207,7 +312,7 @@ class BalanceHero extends StatelessWidget {
                           icon: Icons.add_rounded,
                           color: AppColors.limeGreen,
                           textColor: AppColors.forest,
-                          height: 50,
+                          height: compact ? 44 : 50,
                           onTap: () => showEntrySheet(context, type: TxType.credit),
                         ),
                       ),
@@ -233,7 +338,14 @@ class BalanceHero extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.amount, required this.icon, required this.accent});
+  const _Stat({
+    required this.label,
+    required this.amount,
+    required this.icon,
+    required this.accent,
+    this.compact = false,
+  });
+  final bool compact;
   final String label;
   final int amount;
   final IconData icon;
@@ -242,7 +354,7 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: compact ? const EdgeInsets.fromLTRB(10, 7, 10, 7) : const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.11),
         borderRadius: BorderRadius.circular(18),
@@ -264,7 +376,7 @@ class _Stat extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.75),
+                    color: Colors.white.withValues(alpha: 0.9),
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -307,7 +419,11 @@ class _SliceRow extends StatelessWidget {
                 Container(
                   width: 12,
                   height: 12,
-                  decoration: BoxDecoration(color: slice.color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: slice.color,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: scheme.onSurface.withValues(alpha: 0.12)),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

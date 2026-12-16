@@ -232,22 +232,31 @@ class PillToggle<T> extends StatelessWidget {
                 children: [
                   for (final v in values)
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onChanged(v),
-                        child: Center(
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 200),
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontFamilyFallback: const ['HindSiliguri'],
-                              fontSize: dense ? 13 : 14.5,
-                              fontWeight: v == selected ? FontWeight.w700 : FontWeight.w500,
-                              color: v == selected
-                                  ? (selectedTextColor?.call(v) ?? scheme.onSurface)
-                                  : scheme.onSurfaceVariant,
+                      // Screen readers hear "button, selected"; a mouse shows the hand cursor.
+                      child: Semantics(
+                        button: true,
+                        selected: v == selected,
+                        inMutuallyExclusiveGroup: true,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onChanged(v),
+                            child: Center(
+                              child: AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 200),
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontFamilyFallback: const ['HindSiliguri'],
+                                  fontSize: dense ? 13 : 14.5,
+                                  fontWeight: v == selected ? FontWeight.w700 : FontWeight.w500,
+                                  color: v == selected
+                                      ? (selectedTextColor?.call(v) ?? scheme.onSurface)
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                child: Text(label(v), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
                             ),
-                            child: Text(label(v), maxLines: 1, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),
@@ -286,6 +295,7 @@ class BigButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
+    final bigText = MediaQuery.textScalerOf(context).scale(10) > 12;
     return Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Container(
@@ -307,19 +317,25 @@ class BigButton extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: onTap,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[Icon(icon, color: textColor, size: 22), const SizedBox(width: 8)],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: textColor, fontSize: 16, fontWeight: FontWeight.w700),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // With a large phone font the icon steps aside, so the words fit.
+                  if (icon != null && !bigText) ...[Icon(icon, color: textColor, size: 22), const SizedBox(width: 8)],
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(color: textColor, fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

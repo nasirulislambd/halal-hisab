@@ -21,6 +21,7 @@ import '../sync/sync_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
+import '../widgets/install_banner.dart';
 import '../widgets/undo_snack.dart';
 import 'overview_screen.dart';
 import 'transactions_screen.dart';
@@ -34,7 +35,11 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   /// From this width on, the two tabs are shown side by side.
-  static const wideFrom = 900.0;
+  static const wideFrom = 760.0;
+
+  /// Below [wideFrom] the phone layout keeps this width at most (a half-screen window, a tablet),
+  /// in the middle, instead of stretching cards and the dock across the window.
+  static const narrowMaxWidth = 600.0;
 
   @override
   Widget build(BuildContext context) {
@@ -51,47 +56,54 @@ class HomeScreen extends StatelessWidget {
               extendBody: true,
               body: SafeArea(
                 bottom: false,
-                child: Column(
-                  children: [
-                    const _Header(),
-                    if (!state.loaded) const LinearProgressIndicator(),
-                    const PeriodBar(),
-                    const FilterBanner(),
-                    Expanded(
-                      child: wide
-                          ? const Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(flex: 5, child: OverviewScreen()),
-                                Expanded(flex: 6, child: TransactionsScreen()),
-                              ],
-                            )
-                          // With a mouse the tabs can be dragged too, like swiping on the phone.
-                          : ScrollConfiguration(
-                              behavior: ScrollConfiguration.of(context).copyWith(
-                                dragDevices: {
-                                  PointerDeviceKind.touch,
-                                  PointerDeviceKind.mouse,
-                                  PointerDeviceKind.trackpad,
-                                  PointerDeviceKind.stylus,
-                                },
+                child: _MaxWidth(
+                  enabled: !wide,
+                  child: Column(
+                    children: [
+                      const _Header(),
+                      if (!state.loaded) const LinearProgressIndicator(),
+                      const PeriodBar(),
+                      const FilterBanner(),
+                      const InstallBanner(),
+                      Expanded(
+                        child: wide
+                            ? const Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(flex: 5, child: OverviewScreen()),
+                                  Expanded(flex: 6, child: TransactionsScreen()),
+                                ],
+                              )
+                            // With a mouse the tabs can be dragged too, like swiping on the phone.
+                            : ScrollConfiguration(
+                                behavior: ScrollConfiguration.of(context).copyWith(
+                                  dragDevices: {
+                                    PointerDeviceKind.touch,
+                                    PointerDeviceKind.mouse,
+                                    PointerDeviceKind.trackpad,
+                                    PointerDeviceKind.stylus,
+                                  },
+                                ),
+                                child: const TabBarView(children: [OverviewScreen(), TransactionsScreen()]),
                               ),
-                              child: const TabBarView(children: [OverviewScreen(), TransactionsScreen()]),
-                            ),
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
               bottomNavigationBar: ValueListenableBuilder<Set<int>>(
                 valueListenable: state.selection,
                 builder: (context, sel, _) => AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
-                  child: sel.isNotEmpty
-                      ? _SelectionDock(count: sel.length)
-                      // The wide layout has the Overview's own Add expense / Add income buttons.
-                      : wide
-                      ? const SizedBox.shrink()
-                      : const _Dock(),
+                  child: _MaxWidth(
+                    enabled: !wide,
+                    child: sel.isNotEmpty
+                        ? _SelectionDock(count: sel.length)
+                        // The wide layout has the Overview's own Add expense / Add income buttons.
+                        : wide
+                        ? const SizedBox.shrink()
+                        : const _Dock(),
+                  ),
                 ),
               ),
             ),
@@ -502,7 +514,9 @@ class _Dock extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            _AddButton(onTap: () => chooseEntryType(context)),
+            // + opens a new expense straight away (the most common entry); the sheet's own
+            // Expense / Income switch is right at its top.
+            _AddButton(onTap: () => showEntrySheet(context, type: TxType.debit)),
           ],
         ),
       ),
@@ -529,25 +543,44 @@ class _DockTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = selected ? selectedColor : color;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox.expand(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(icon, size: 20, color: c),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: c, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, fontSize: 14),
+    final bigText = MediaQuery.textScalerOf(context).scale(10) > 12;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox.expand(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // With a large phone font the icon steps aside, so the word fits.
+                  if (!bigText) ...[Icon(icon, size: 20, color: c), const SizedBox(width: 7)],
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: c,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -566,11 +599,8 @@ class _AddButton extends StatelessWidget {
         width: 60,
         height: 60,
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppColors.limeGreen, AppColors.brandGreen],
-          ),
+          // Brand green, so the white + is easy to see (lime under white was too faint).
+          gradient: AppColors.greenGradient,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(color: AppColors.brandGreen.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
@@ -687,6 +717,26 @@ class _BigChoice extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Keeps the phone layout at a readable width in the middle of a wider window.
+class _MaxWidth extends StatelessWidget {
+  const _MaxWidth({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return Align(
+      alignment: Alignment.topCenter,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: HomeScreen.narrowMaxWidth),
+        child: child,
       ),
     );
   }

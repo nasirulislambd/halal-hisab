@@ -54,12 +54,32 @@ class HalalHisabApp extends StatelessWidget {
                 systemNavigationBarContrastEnforced: false,
               ),
               // The app lock covers every page, not only the first one.
-              child: LockGate(lock: AppLock.of(state.db), child: child!),
+              child: _BanglaSize(
+                child: LockGate(lock: AppLock.of(state.db), child: child!),
+              ),
             );
           },
           home: home ?? AppIntro(playOpening: intro, child: const HomeScreen()),
         ),
       ),
+    );
+  }
+}
+
+/// Bangla letters look smaller than English ones at the same size (Hind Siliguri), so in
+/// Bangla every text is drawn 6% larger, on top of the phone's own font size setting.
+class _BanglaSize extends StatelessWidget {
+  const _BanglaSize({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Lang.isBn) return child;
+    final mq = MediaQuery.of(context);
+    final factor = mq.textScaler.scale(100) / 100;
+    return MediaQuery(
+      data: mq.copyWith(textScaler: TextScaler.linear(factor * 1.06)),
+      child: child,
     );
   }
 }
