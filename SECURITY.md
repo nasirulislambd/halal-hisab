@@ -30,12 +30,20 @@ Limits worth knowing:
 
 ## Before making the repository public
 
-1. **Android signing key.** Done: the key file and its password are no longer in the
-   repository or its history. CI reads the key from the `ANDROID_KEYSTORE_*` repository
-   secrets (see the README), and the key's password was changed when it moved there.
+1. **Android signing key.** The key file and its password are no longer in the current
+   files: CI reads the key from the `ANDROID_KEYSTORE_*` repository secrets and local builds
+   from `android/key.properties` (see the README). They are still in the old history, so:
+   * keep a copy of the key file and its password outside the repository;
+   * change the key's password (`keytool -storepasswd` and `keytool -keypasswd`; the key
+     itself stays the same, so updates keep installing) and store the new one in the
+     repository secrets;
+   * publish without the old history (a new repository from history rewritten with
+     `git filter-repo`), because GitHub keeps every pull request's commits even after a
+     force-push.
 2. **Google Cloud.** Finish the OAuth consent screen (Branding) and Publish, so others can use
    Drive backup. The desktop OAuth client secret stays in the repository secrets; Google does
    not treat a desktop app's secret as confidential, so it being inside the .exe is expected.
 3. **Personal data.** Check that no real bank statement, export or screenshot with real
    amounts is in the repository or its history (test fixtures are made-up data).
-   Commits use the GitHub `noreply` address, so no personal e-mail address is shown.
+   Commits show the author's e-mail address; use the GitHub `noreply` address if that should
+   stay private.
