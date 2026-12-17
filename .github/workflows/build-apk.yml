@@ -258,10 +258,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Only the phone and Windows files go into the release. The web version is its own
+      # artifact (a folder tree, put online by the web job); downloading it here too made
+      # the checksum step fail on its folders.
       - uses: actions/download-artifact@v4
         with:
+          name: halal-hisab-apk
           path: out
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: halal-hisab-windows
+          path: out
 
       - name: Version
         run: |
