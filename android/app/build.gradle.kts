@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -40,9 +42,9 @@ android {
     //    storeFile, storePassword, keyAlias, keyPassword.
     // 3. No key at all (for example a pull request from someone else's copy of the
     //    repository): Android's debug key, so the build still works but is not an update.
-    val keyProps = java.util.Properties()
+    val keyProps = Properties()
     val keyPropsFile = rootProject.file("key.properties")
-    if (keyPropsFile.exists()) keyPropsFile.inputStream().use { keyProps.load(it) }
+    if (keyPropsFile.exists()) keyPropsFile.inputStream().use { stream -> keyProps.load(stream) }
     fun setting(env: String, prop: String): String? =
         System.getenv(env)?.takeIf { it.isNotBlank() } ?: keyProps.getProperty(prop)?.takeIf { it.isNotBlank() }
     val keyPath = setting("HH_KEYSTORE_PATH", "storeFile")
