@@ -1,16 +1,12 @@
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
 import '../l10n/lang.dart';
+import '../platform/files.dart';
 import '../platform/open_file.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
@@ -154,31 +150,18 @@ class _ReportScreenState extends State<ReportScreen> {
   static const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   String get _mime => fileName.endsWith('.xlsx') ? _xlsxMime : 'application/pdf';
 
-  Future<void> _share() async {
-    final dir = await getTemporaryDirectory();
-    final f = File(p.join(dir.path, fileName));
-    await f.writeAsBytes(pdf!, flush: true);
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(f.path, mimeType: _mime)],
-        subject: tr('হালাল হিসাব রিপোর্ট', 'Halal Hisab report'),
-      ),
-    );
-  }
+  // Web version: the browser allows sharing only straight after the tap, so nothing is
+  // awaited before it.
+  Future<void> _share() => shareFile(fileName, pdf!, _mime, subject: tr('হালাল হিসাব রিপোর্ট', 'Halal Hisab report'));
 
   Future<void> _save() async {
-    final saved = await FilePicker.saveFile(
-      dialogTitle: tr('কোথায় সেভ করবেন?', 'Where to save?'),
-      fileName: fileName,
-      bytes: pdf!,
-      mimeType: _mime,
-    );
+    final saved = await saveFile(fileName, pdf!, _mime, dialogTitle: tr('কোথায় সেভ করবেন?', 'Where to save?'));
     if (saved == null || !mounted) return;
     if (isDesktop) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${tr('সেভ হয়েছে', 'Saved')}: $fileName'),
-          action: SnackBarAction(label: tr('খুলুন', 'Open'), onPressed: () => openWithDefaultApp(saved.toFilePath())),
+          action: SnackBarAction(label: tr('খুলুন', 'Open'), onPressed: () => openWithDefaultApp(saved)),
         ),
       );
     } else {

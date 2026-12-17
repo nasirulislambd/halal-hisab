@@ -2,7 +2,7 @@ name: halal_hisab
 description: "Halal Hisab - a private, ad-free personal income and expense tracker"
 publish_to: 'none'
 
-version: 0.4.5+1
+version: 0.4.6+1
 
 environment:
   sdk: ^3.9.0
@@ -25,6 +25,13 @@ dependencies:
   # sign-in. Both were already in the project (as test / sub-dependencies).
   sqflite_common_ffi: ^2.4.7
   ffi: ^2.1.4
+  # Web version (iPhone): SQLite compiled to WebAssembly, saved in the browser (IndexedDB),
+  # and a pure-Dart zip/deflate for the Excel files (the web has no dart:io zlib).
+  # Only the web build imports them, so the APK and the Windows app stay the same size.
+  sqflite_common_ffi_web: ^1.3.2
+  archive: ^4.7.1
+  # Browser APIs for the web version (already a sub-dependency).
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

@@ -1,7 +1,7 @@
 name: Build APK and Windows app
 
 # Every push to main builds a new APK and a new Windows app and adds them to the Releases
-# page. It can also be started by hand with "Run workflow" on the Actions page.
+# page, and puts the new web version (for the iPhone) online. It can also be started by hand with "Run workflow" on the Actions page.
 on:
   push:
     branches: [main]
@@ -176,6 +176,74 @@ jobs:
         with:
           name: halal-hisab-windows
           path: dist/*
+
+  web:
+    name: Web version (iPhone)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - run: flutter pub get
+
+      # SQLite for the browser (web/sqlite3.wasm) and its worker (web/sqflite_sw.js),
+      # matching the package versions in pubspec.lock.
+      - run: dart run sqflite_common_ffi_web:setup
+
+      # The Google sign-in of the web version needs a "Web application" OAuth client from
+      # the "Halal Hisab" Google Cloud project, whose origin is the web version's address.
+      # Its client id (not secret) is a repository variable or secret named
+      # GOOGLE_WEB_CLIENT_ID. Without it the web version works, only Drive backup and sync
+      # say the Google setup is not finished.
+      - name: Build web version
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID || secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          if [ -z "$GOOGLE_WEB_CLIENT_ID" ]; then
+            echo "::warning title=Google sign-in::GOOGLE_WEB_CLIENT_ID is missing: Drive backup and sync will not work in this web build."
+          fi
+          # --no-web-resources-cdn: everything comes from our own site, nothing from Google's CDN.
+          flutter build web --release --no-web-resources-cdn \
+            --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          python3 tool/web_finish.py build/web
+          SIZE=$(du -sk build/web | cut -f1)
+          echo "::notice title=Web size::$((SIZE / 1024)) MB on the site (the iPhone keeps a copy for offline use)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: halal-hisab-web
+          path: build/web
+
+      # Puts the web version online with Cloudflare Pages (free, works with a private
+      # repository). Needs the repository secrets CLOUDFLARE_API_TOKEN (permission:
+      # Account -> Cloudflare Pages -> Edit) and CLOUDFLARE_ACCOUNT_ID. The project name is
+      # the CLOUDFLARE_PAGES_PROJECT variable, or "halal-hisab" (address:
+      # https://<project>.pages.dev). Runs for main, or by hand with "Run workflow".
+      - name: Put online (Cloudflare Pages)
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'halal-hisab' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning title=Web version not online::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are missing, so the web version was built but not put online."
+            exit 0
+          fi
+          # The first time, make the Pages project (later runs: it already exists).
+          npx --yes wrangler@4 pages project create "$PROJECT" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy build/web --project-name="$PROJECT" --branch=main --commit-dirty=true | tee deploy.log
+          # This build's own address is https://<id>.<site>.pages.dev; the site's address is
+          # the part after the first dot (Cloudflare adds a few letters when the name is taken).
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.pages\.dev' deploy.log | tail -1)
+          SITE=$(echo "$URL" | sed -E 's#^https://[^.]+\.#https://#')
+          echo "::notice title=Web version online::$SITE (open it in Safari on the iPhone, then Share -> Add to Home Screen)"
+          echo "### Web version: $SITE" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Publish to Releases

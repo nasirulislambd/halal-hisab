@@ -35,3 +35,7 @@ android/key.properties
 
 # Screenshot test pictures (tool/screens_test.dart)
 tool/screens/
+
+# Web version: made by `dart run sqflite_common_ffi_web:setup` (in CI too)
+/web/sqflite_sw.js
+/web/sqlite3.wasm

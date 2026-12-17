@@ -1,18 +1,20 @@
 /// Minimal Google Drive REST client for backups (no extra packages).
 ///
 /// The access token comes from Android (Google Identity Services, see
-/// MainActivity.kt) and only has the "drive.file" scope: the app can see and
-/// change only the files it created itself, nothing else in the user's Drive.
+/// MainActivity.kt), from [DesktopAuth] in the computer app, or from [WebAuth] in the
+/// web version, and only has the "drive.file" scope: the app can see and change only
+/// the files it created itself, nothing else in the user's Drive.
 library;
 
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import '../platform/platform.dart';
-import 'desktop_auth.dart';
+import 'desktop_auth_any.dart';
+import 'drive_http.dart';
+import 'web_auth.dart';
 
 class DriveFile {
   DriveFile({required this.id, required this.name, required this.size, required this.created, this.version});
@@ -36,7 +38,9 @@ class DriveException implements Exception {
   String toString() => 'Drive $status: $message';
 }
 
-enum DriveAuthStatus { ok, needsConsent, notConfigured, canceled, offline, busy, error, unsupported }
+/// later: web version only, the 1-hour token ran out and a quiet new one comes the next
+/// time the app opens or comes back (not an error; changes wait until then).
+enum DriveAuthStatus { ok, needsConsent, notConfigured, canceled, offline, busy, error, unsupported, later }
 
 class DriveAuthResult {
   DriveAuthResult(this.status, {this.token, this.message});
@@ -45,12 +49,14 @@ class DriveAuthResult {
   final String? message;
 }
 
-/// Gets an access token from Android (or, in the Windows app, from [DesktopAuth]).
+/// Gets an access token from Android (in the Windows app from [DesktopAuth], in the web
+/// version from [WebAuth]).
 class DriveAuth {
   static const _channel = MethodChannel('halal_hisab/google_drive');
 
   /// interactive=false never shows anything; it returns needsConsent instead.
   static Future<DriveAuthResult> authorize({required bool interactive}) async {
+    if (isWeb) return WebAuth.authorize(interactive: interactive);
     if (isDesktop) return DesktopAuth.authorize(interactive: interactive);
     try {
       final r = await _channel.invokeMapMethod<String, Object?>('authorize', {'interactive': interactive});
@@ -73,6 +79,7 @@ class DriveAuth {
 
   /// Turns off the Google permission when neither backup nor sync uses it any more.
   static Future<void> signOut() async {
+    if (isWeb) return WebAuth.signOut();
     if (isDesktop) return DesktopAuth.signOut();
     final auth = await authorize(interactive: false);
     if (auth.token != null) await revoke(auth.token!);
@@ -80,30 +87,32 @@ class DriveAuth {
 
   /// Tells Google to forget the permission.
   static Future<void> revoke(String token) async {
-    final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final c = DriveHttp();
     try {
-      final req = await c.postUrl(Uri.parse('https://oauth2.googleapis.com/revoke'));
-      req.headers.contentType = ContentType('application', 'x-www-form-urlencoded');
-      req.write('token=${Uri.encodeQueryComponent(token)}');
-      await (await req.close()).drain<void>();
+      await c.send(
+        'POST',
+        Uri.parse('https://oauth2.googleapis.com/revoke'),
+        {'content-type': 'application/x-www-form-urlencoded'},
+        utf8.encode('token=${Uri.encodeQueryComponent(token)}'),
+      );
     } catch (_) {
       // not important if it fails
     } finally {
-      c.close(force: true);
+      c.close();
     }
   }
 }
 
 class DriveClient {
-  DriveClient(this.token, {Uri? apiBase, Uri? uploadBase, HttpClient? http})
+  DriveClient(this.token, {Uri? apiBase, Uri? uploadBase})
     : _api = apiBase ?? Uri.parse('https://www.googleapis.com/drive/v3/'),
       _upload = uploadBase ?? Uri.parse('https://www.googleapis.com/upload/drive/v3/'),
-      _http = http ?? (HttpClient()..connectionTimeout = const Duration(seconds: 20));
+      _http = DriveHttp();
 
   final String token;
   final Uri _api;
   final Uri _upload;
-  final HttpClient _http;
+  final DriveHttp _http;
 
   static const folderName = 'Halal Hisab Backup';
 
@@ -111,41 +120,27 @@ class DriveClient {
   static const syncFileName = 'halal_hisab_sync.json';
   static const _folderMime = 'application/vnd.google-apps.folder';
 
-  void close() => _http.close(force: true);
+  void close() => _http.close();
 
   Future<(int, Uint8List)> _send(String method, Uri url, {List<int>? body, String? contentType}) async {
     try {
-      final req = await _http.openUrl(method, url);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      if (contentType != null) req.headers.set(HttpHeaders.contentTypeHeader, contentType);
-      if (body != null) {
-        req.contentLength = body.length;
-        req.add(body);
-      }
-      final res = await req.close().timeout(const Duration(seconds: 60));
-      final b = BytesBuilder(copy: false);
-      await for (final chunk in res) {
-        b.add(chunk);
-      }
-      final bytes = b.takeBytes();
-      if (res.statusCode >= 300) {
+      final (status, bytes) = await _http.send(method, url, {
+        'authorization': 'Bearer $token',
+        'content-type': ?contentType,
+      }, body);
+      if (status >= 300) {
         var msg = utf8.decode(bytes, allowMalformed: true);
         try {
           msg = (jsonDecode(msg)['error']['message'] as String?) ?? msg;
         } catch (_) {}
-        throw DriveException(res.statusCode, msg);
+        throw DriveException(status, msg);
       }
-      return (res.statusCode, bytes);
+      return (status, bytes);
     } on DriveException {
       rethrow;
-    } on SocketException catch (e) {
-      throw DriveException(0, e.message);
-    } on HandshakeException catch (e) {
-      throw DriveException(0, e.message);
-    } on HttpException catch (e) {
-      throw DriveException(0, e.message);
-    } on Exception catch (e) {
-      throw DriveException(0, e.toString());
+    } catch (e) {
+      // No connection, a timeout, a cut-off answer…
+      throw DriveException(0, '$e');
     }
   }
 

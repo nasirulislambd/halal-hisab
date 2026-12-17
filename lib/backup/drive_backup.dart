@@ -15,7 +15,9 @@ import '../import_export/backup_service.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../utils/bn_date.dart';
+import '../utils/fnv.dart';
 import 'drive_client.dart';
+import 'web_auth.dart';
 
 enum BackupFrequency {
   daily('daily', 'প্রতিদিন', 'Daily'),
@@ -126,6 +128,7 @@ class DriveBackup extends ChangeNotifier {
     final client = DriveClient(auth.token!);
     try {
       settings.email = await client.userEmail();
+      WebAuth.rememberAccount(settings.email);
       settings.folderId = await client.ensureFolder(knownId: settings.folderId);
       settings.enabled = true;
       settings.lastError = null;
@@ -150,18 +153,13 @@ class DriveBackup extends ChangeNotifier {
     DriveAuthStatus.notConfigured => BackupOutcome.notConfigured,
     DriveAuthStatus.offline => BackupOutcome.offline,
     DriveAuthStatus.needsConsent || DriveAuthStatus.canceled => BackupOutcome.needsSignIn,
+    // web version: a quiet new sign-in comes soon; the backup waits until then.
+    DriveAuthStatus.later => BackupOutcome.notDue,
     _ => BackupOutcome.failed,
   };
 
-  static String _hash(String s) {
-    // FNV-1a, enough to notice "nothing changed since the last backup"
-    var h = 0xcbf29ce484222325;
-    for (final b in utf8.encode(s)) {
-      h ^= b;
-      h = (h * 0x100000001b3) & 0x7FFFFFFFFFFFFFFF;
-    }
-    return h.toRadixString(16);
-  }
+  // FNV-1a, enough to notice "nothing changed since last time"
+  static String _hash(String s) => fnv1a63(s);
 
   /// Makes a backup if one is due (or always with [force]).
   /// Never shows anything to the user unless [interactive] is true.
@@ -184,6 +182,7 @@ class DriveBackup extends ChangeNotifier {
       var auth = await DriveAuth.authorize(interactive: interactive);
       if (auth.status != DriveAuthStatus.ok || auth.token == null) {
         final o = _authOutcome(auth.status);
+        if (o == BackupOutcome.notDue) return o;
         settings.lastError = switch (o) {
           BackupOutcome.needsSignIn => tr('Google-এ আবার লগইন করতে হবে', 'Please sign in to Google again'),
           BackupOutcome.notConfigured => tr('Google সেটআপ শেষ হয়নি', 'Google setup is not finished'),

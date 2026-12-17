@@ -3,12 +3,24 @@ import 'package:flutter/material.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../theme/app_colors.dart';
-import 'desktop_auth.dart';
+import 'desktop_auth_any.dart';
+import 'web_auth.dart';
 
 /// Runs [job], which may need a Google sign-in. In the Windows app the sign-in happens in
 /// the browser, so while the app waits for it a small window explains that (with Cancel).
 /// On the phone Google shows its own account picker and this just runs [job].
-Future<T> withGoogleSignIn<T>(BuildContext context, Future<T> Function() job) async {
+///
+/// In the web version the sign-in leaves the app for Google's page and the app opens
+/// again afterwards: [webResume] names what to carry on with then (see [WebAuth.resume]).
+Future<T> withGoogleSignIn<T>(BuildContext context, Future<T> Function() job, {String? webResume}) async {
+  if (isWeb) {
+    WebAuth.nextResume = webResume;
+    try {
+      return await job();
+    } finally {
+      WebAuth.nextResume = null;
+    }
+  }
   if (!isDesktop) return job();
   final nav = Navigator.of(context, rootNavigator: true);
   var open = false;

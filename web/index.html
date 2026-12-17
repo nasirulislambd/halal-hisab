@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- Replaced by the value of `flutter build web --base-href` (the app runs at the site's root). -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <title>Halal Hisab</title>
+  <meta name="description" content="Halal Hisab: a private, ad-free personal income and expense tracker. Your data stays on your device.">
+  <!-- viewport-fit=cover: the app itself keeps clear of the notch and the home bar (SafeArea). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <!-- Only this site, and Google Drive / Google sign-in when backup or sync is on. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+
+  <!-- Installable app (Add to Home Screen) -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Halal Hisab">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#F3F6F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#060A08" media="(prefers-color-scheme: dark)">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #F3F6F1; overscroll-behavior: none; }
+    #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 18px; font: 600 15px -apple-system, system-ui, sans-serif; color: #107552; }
+    #splash img { width: 96px; height: 96px; }
+    #splash .bar { width: 120px; height: 4px; border-radius: 2px; background: rgba(16,117,82,.15); overflow: hidden; }
+    #splash .bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px;
+      background: #107552; animation: hh-move 1.1s ease-in-out infinite; }
+    @keyframes hh-move { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #060A08; }
+      #splash { color: #5DD39E; }
+    }
+  </style>
+  <!-- Keeps Google's sign-in answer for the app, registers the offline cache. -->
+  <script src="boot.js"></script>
+</head>
+<body>
+  <div id="splash" aria-label="Halal Hisab is loading">
+    <img src="icons/Icon-192.png" alt="">
+    <div class="bar"></div>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

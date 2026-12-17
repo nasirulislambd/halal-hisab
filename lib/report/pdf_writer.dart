@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
+
+import '../import_export/safe_inflate.dart' show deflateBytes;
 
 /// A very small PDF writer: every page is one picture (A4).
 /// So that Bangla conjuncts look right, pages are drawn with the app's own fonts
@@ -21,7 +22,7 @@ class PdfPageImage {
       rgb[j + 1] = rgba[i + 1];
       rgb[j + 2] = rgba[i + 2];
     }
-    return PdfPageImage(width: width, height: height, rgbDeflated: ZLibCodec(level: 6).encode(rgb));
+    return PdfPageImage(width: width, height: height, rgbDeflated: deflateBytes(rgb));
   }
 }
 
