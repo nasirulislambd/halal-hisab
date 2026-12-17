@@ -30,16 +30,16 @@ Limits worth knowing:
 
 ## Before making the repository public
 
-1. **Android signing key.** `android/app/halal_hisab_shared.jks` and its password are in the
-   repository and in its history. Anyone with them could sign an app that installs as an
-   "update" over Halal Hisab. Before going public:
-   * add these repository secrets (Settings -> Secrets and variables -> Actions):
-     `ANDROID_KEYSTORE_BASE64` (the .jks file as base64), `ANDROID_KEYSTORE_PASSWORD`,
-     `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`;
-   * delete the .jks file and the fallback password lines in `android/app/build.gradle.kts`;
-   * publish without the old history (a new repository from a single fresh commit, or
-     history rewritten with `git filter-repo`), because deleting the file in a new commit
-     keeps it in the old ones.
+1. **Android signing key.** The key file and its password are no longer in the current
+   files: CI reads the key from the `ANDROID_KEYSTORE_*` repository secrets and local builds
+   from `android/key.properties` (see the README). They are still in the old history, so:
+   * keep a copy of the key file and its password outside the repository;
+   * change the key's password (`keytool -storepasswd` and `keytool -keypasswd`; the key
+     itself stays the same, so updates keep installing) and store the new one in the
+     repository secrets;
+   * publish without the old history (a new repository from history rewritten with
+     `git filter-repo`), because GitHub keeps every pull request's commits even after a
+     force-push.
 2. **Google Cloud.** Finish the OAuth consent screen (Branding) and Publish, so others can use
    Drive backup. The desktop OAuth client secret stays in the repository secrets; Google does
    not treat a desktop app's secret as confidential, so it being inside the .exe is expected.

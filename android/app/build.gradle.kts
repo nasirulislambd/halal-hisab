@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -31,25 +33,30 @@ android {
     // Every build (GitHub and PC) is signed with the same key, so a new version
     // installs over the old one and the data on the phone stays.
     // Google Drive backup is also tied to this key (its SHA-1 is registered in Google Cloud).
+    // The key is never stored in this repository.
     //
     // Where the key comes from:
-    // 1. GitHub Actions with the ANDROID_KEYSTORE_* repository secrets set: the workflow
-    //    writes the key to a temporary file and passes it in HH_KEYSTORE_* variables.
-    // 2. Otherwise the key file in this folder (only while the repository is private).
-    // 3. No key at all (for example a pull request from someone else's copy of a public
+    // 1. GitHub Actions: the workflow writes the key from the ANDROID_KEYSTORE_* repository
+    //    secrets to a temporary file and passes it in HH_KEYSTORE_* variables.
+    // 2. A build on your own computer: android/key.properties (git-ignored) with
+    //    storeFile, storePassword, keyAlias, keyPassword.
+    // 3. No key at all (for example a pull request from someone else's copy of the
     //    repository): Android's debug key, so the build still works but is not an update.
-    // Before the repository is made public, halal_hisab_shared.jks and the password
-    // below must be removed from the repository and its history (see SECURITY.md).
-    val envKey = System.getenv("HH_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-    val keyFile = if (envKey != null) file(envKey) else file("halal_hisab_shared.jks")
-    val haveKey = keyFile.exists()
+    val keyProps = Properties()
+    val keyPropsFile = rootProject.file("key.properties")
+    if (keyPropsFile.exists()) keyPropsFile.inputStream().use { stream -> keyProps.load(stream) }
+    fun setting(env: String, prop: String): String? =
+        System.getenv(env)?.takeIf { it.isNotBlank() } ?: keyProps.getProperty(prop)?.takeIf { it.isNotBlank() }
+    val keyPath = setting("HH_KEYSTORE_PATH", "storeFile")
+    val keyFile = keyPath?.let { rootProject.file(it) }
+    val haveKey = keyFile != null && keyFile.exists()
     signingConfigs {
         if (haveKey) {
             create("shared") {
                 storeFile = keyFile
-                storePassword = System.getenv("HH_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
-                keyAlias = System.getenv("HH_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
-                keyPassword = System.getenv("HH_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "***REMOVED***"
+                storePassword = setting("HH_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = setting("HH_KEY_ALIAS", "keyAlias")
+                keyPassword = setting("HH_KEY_PASSWORD", "keyPassword")
             }
         }
     }

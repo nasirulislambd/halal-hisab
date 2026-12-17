@@ -12,4 +12,3 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
-!app/halal_hisab_shared.jks
