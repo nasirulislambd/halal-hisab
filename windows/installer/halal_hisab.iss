@@ -1,5 +1,5 @@
 ; Windows installer for Halal Hisab (Inno Setup 6). Built by GitHub Actions:
-;   iscc /DAppVersion=0.4.5 /DBuildNumber=30 /DSourceDir=..\..\build\windows\x64\runner\Release halal_hisab.iss
+;   iscc /DAppVersion=1.0.0 /DBuildNumber=101 /DSourceDir=..\..\build\windows\x64\runner\Release halal_hisab.iss
 ; Installs for the current Windows user only (no administrator rights needed).
 ; Installing a new version over the old one keeps all data (the data lives in
 ; %APPDATA%\Nasirul Islam\Halal Hisab, not in the program folder).

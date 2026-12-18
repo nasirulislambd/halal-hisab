@@ -11,12 +11,23 @@ on:
 permissions:
   contents: write
 
+# The build number (Android versionCode, release tag build-N) is the run number plus this
+# offset. The repository was moved to a new one whose run numbers start again at 1; the
+# offset keeps every new build number above the last one of the old repository (41), so a
+# new APK still installs as an update and no tag name is used twice.
+env:
+  BUILD_OFFSET: 100
+
 jobs:
   build:
     name: Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build number
+        shell: bash
+        run: echo "BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -66,15 +77,15 @@ jobs:
         run: >
           flutter build apk --release --split-per-abi
           --obfuscate --split-debug-info=build/symbols
-          --build-number=${{ github.run_number }}
+          --build-number=${{ env.BUILD }}
 
       - name: Rename APKs
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           OUT=build/app/outputs/flutter-apk
-          cp $OUT/app-arm64-v8a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}.apk"
-          cp $OUT/app-armeabi-v7a-release.apk "halal-hisab-$VERSION-build${{ github.run_number }}-old-phones.apk"
+          cp $OUT/app-arm64-v8a-release.apk "halal-hisab-$VERSION-build${{ env.BUILD }}.apk"
+          cp $OUT/app-armeabi-v7a-release.apk "halal-hisab-$VERSION-build${{ env.BUILD }}-old-phones.apk"
           ls -la halal-hisab-*.apk
 
       # Size check: the biggest parts of the main APK (compressed size in the APK), shown
@@ -116,6 +127,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Build number
+        shell: bash
+        run: echo "BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))" >> "$GITHUB_ENV"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -141,7 +156,7 @@ jobs:
           fi
           flutter build windows --release \
             --obfuscate --split-debug-info=build/symbols \
-            --build-number=${{ github.run_number }} \
+            --build-number=${{ env.BUILD }} \
             --dart-define=GOOGLE_DESKTOP_CLIENT_ID="$GOOGLE_DESKTOP_CLIENT_ID" \
             --dart-define=GOOGLE_DESKTOP_CLIENT_SECRET="$GOOGLE_DESKTOP_CLIENT_SECRET"
 
@@ -160,7 +175,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "halal-hisab-$env:VERSION-build${{ github.run_number }}-portable"
+          $name = "halal-hisab-$env:VERSION-build${{ env.BUILD }}-portable"
           # Everything inside one "Halal Hisab" folder, so unzipping into Downloads does not
           # put the app's files loose next to other downloads.
           $stage = "build\portable\Halal Hisab"
@@ -171,7 +186,7 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc /DAppVersion=$env:VERSION /DBuildNumber=${{ github.run_number }} "windows\installer\halal_hisab.iss"
+          & $iscc /DAppVersion=$env:VERSION /DBuildNumber=${{ env.BUILD }} "windows\installer\halal_hisab.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
           $setup = Get-Item "dist\*-setup.exe"
@@ -258,6 +273,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Build number
+        shell: bash
+        run: echo "BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))" >> "$GITHUB_ENV"
+
       # Only the phone and Windows files go into the release. The web version is its own
       # artifact (a folder tree, put online by the web job); downloading it here too made
       # the checksum step fail on its folders.
@@ -285,8 +304,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Halal Hisab ${{ env.VERSION }} (build ${{ github.run_number }})
+          tag_name: build-${{ env.BUILD }}
+          name: Halal Hisab ${{ env.VERSION }} (build ${{ env.BUILD }})
           body: |
             **Phone:** download the first .apk file below (the one without "old-phones") and open it.
             For a very old phone (from before 2017), take the "old-phones" file instead.
