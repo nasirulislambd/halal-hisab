@@ -13,10 +13,10 @@ permissions:
 
 # The build number (Android versionCode, release tag build-N) is the run number plus this
 # offset. The repository was moved to a new one whose run numbers start again at 1; the
-# offset keeps every new build number above the last one of the old repository (41), so a
+# offset keeps every new build number above the last one of the old repository (143), so a
 # new APK still installs as an update and no tag name is used twice.
 env:
-  BUILD_OFFSET: 100
+  BUILD_OFFSET: 200
 
 jobs:
   build:
