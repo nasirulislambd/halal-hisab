@@ -7,6 +7,13 @@
   Cross-Origin-Opener-Policy: same-origin
   X-Robots-Tag: noindex, nofollow
 
+# The About (home) page and the Privacy Policy are public pages, linked from the Google
+# sign-in screen: search engines may show them (the app itself stays out of search).
+/about
+  ! X-Robots-Tag
+/privacy
+  ! X-Robots-Tag
+
 # Always check for a new version of these (the rest is versioned by sw.js).
 /
   Cache-Control: no-cache
@@ -19,4 +26,8 @@
 /flutter_bootstrap.js
   Cache-Control: no-cache
 /manifest.json
+  Cache-Control: no-cache
+/about
+  Cache-Control: no-cache
+/privacy
   Cache-Control: no-cache

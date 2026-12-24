@@ -273,6 +273,27 @@ setup:
 Security headers (Content-Security-Policy and others) are in `web/_headers`: the page may
 only load its own files and talk to Google Drive / Google sign-in.
 
+## Home page and privacy policy (for Google's Branding page)
+
+The site also has two plain pages (not the app), written in `web/about.html` and
+`web/privacy.html`:
+
+* **Home page:** `https://halalhisab.mdnasirulislam.com/about`
+* **Privacy policy:** `https://halalhisab.mdnasirulislam.com/privacy`
+
+(The same pages also open on `https://halal-hisab.pages.dev/about` and `/privacy`.)
+
+They are what Google needs to publish the sign-in for everyone (Google Cloud → Google Auth
+Platform → **Branding**): put the first under **Application home page**, the second under
+**Application privacy policy link**, and add `mdnasirulislam.com` under **Authorized
+domains** (a domain you own, so Google can verify it). Then **Audience → Publish app**. If
+the site moves to another address, use that one instead (and change the address written in
+`web/privacy.html`). The contact address on both pages is `hello@mdnasirulislam.com`.
+
+The privacy policy describes what the app really does with data. When a change makes the
+app keep, send or use data in a new way, update `web/privacy.html` (and its effective date)
+in the same pull request.
+
 ## Bulk import (CSV, Excel, PDF)
 
 **⋯ → Backup & restore → Import from a file**, then pick the file:
@@ -346,7 +367,8 @@ data, plus sample PDFs, into `tool/screens/`.
 `web/` is the web version's page: `index.html` (loading screen, iOS Home Screen tags),
 `boot.js` (keeps Google's sign-in answer, registers the offline copy), `sw.js` (the offline
 copy; `tool/web_finish.py` fills in the file list after a build), `manifest.json` and icons,
-`_headers` (security headers for Cloudflare Pages). `web/sqlite3.wasm` and
+`_headers` (security headers for Cloudflare Pages), `about.html` and `privacy.html` (the
+site's home page and privacy policy, see above). `web/sqlite3.wasm` and
 `web/sqflite_sw.js` are made by `dart run sqflite_common_ffi_web:setup` (not in git). To try
 it locally: `flutter build web --no-web-resources-cdn && python3 tool/web_finish.py build/web`,
 then serve `build/web` (e.g. `python3 -m http.server -d build/web 8090`).
