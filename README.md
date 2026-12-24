@@ -278,14 +278,17 @@ only load its own files and talk to Google Drive / Google sign-in.
 The site also has two plain pages (not the app), written in `web/about.html` and
 `web/privacy.html`:
 
-* **Home page:** `https://halal-hisab.pages.dev/about`
-* **Privacy policy:** `https://halal-hisab.pages.dev/privacy`
+* **Home page:** `https://halalhisab.mdnasirulislam.com/about`
+* **Privacy policy:** `https://halalhisab.mdnasirulislam.com/privacy`
+
+(The same pages also open on `https://halal-hisab.pages.dev/about` and `/privacy`.)
 
 They are what Google needs to publish the sign-in for everyone (Google Cloud → Google Auth
 Platform → **Branding**): put the first under **Application home page**, the second under
-**Application privacy policy link**, and add `halal-hisab.pages.dev` under **Authorized
-domains**. Then **Audience → Publish app**. If Cloudflare gave the site a different address,
-use that one instead (and change the address written in `web/privacy.html`).
+**Application privacy policy link**, and add `mdnasirulislam.com` under **Authorized
+domains** (a domain you own, so Google can verify it). Then **Audience → Publish app**. If
+the site moves to another address, use that one instead (and change the address written in
+`web/privacy.html`). The contact address on both pages is `hello@mdnasirulislam.com`.
 
 The privacy policy describes what the app really does with data. When a change makes the
 app keep, send or use data in a new way, update `web/privacy.html` (and its effective date)
