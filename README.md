@@ -8,7 +8,7 @@ backup or sync). Built with Flutter. The app is in English by default, with a fu
 
 GitHub builds the APK automatically (5–6 minutes after every push to `main`).
 
-1. On the phone, sign in to GitHub in the browser and open the **Releases** page:
+1. On the phone, open the **Releases** page in the browser (no GitHub account needed):
    https://github.com/nasirulislambd/halal-hisab/releases/latest
 2. Under **Assets**, tap the first `halal-hisab-....apk` file to download it
    (for a very old phone, take `...-old-phones.apk`).
@@ -45,8 +45,8 @@ The web version is the same app running in the browser, made for Safari on the i
 also works in any modern browser). There is no server of ours behind it: the site only
 delivers the app's files, and the data is kept in the browser's own storage on that device.
 
-1. On the iPhone, open the web version's address in **Safari** (it is shown on the
-   GitHub Actions run, "Web version online", e.g. `https://halal-hisab.pages.dev`).
+1. On the iPhone, open **https://halalhisab.mdnasirulislam.com** in **Safari** (the same
+   app also opens on `https://halal-hisab.pages.dev`; each address keeps its own data).
 2. Tap **Share** → **Add to Home Screen** → **Add**.
 3. **Always open it from the Home Screen icon**, not from a Safari tab. The Home Screen app
    has its own storage, which iOS keeps (iOS can clear the data of a site used only in a
@@ -232,10 +232,12 @@ data protection (DPAPI), readable only by the same Windows user. While the Googl
 
 10. In the same project: **Clients** → **Create client** → type **Web application**, name
     `Halal Hisab Web`.
-    * **Authorized JavaScript origins**: the web version's address, e.g.
-      `https://halal-hisab.pages.dev` (no `/` at the end).
-    * **Authorized redirect URIs**: the same address **with** `/` at the end, e.g.
-      `https://halal-hisab.pages.dev/`.
+    * **Authorized JavaScript origins**: every address the web version is opened on, e.g.
+      `https://halalhisab.mdnasirulislam.com` and `https://halal-hisab.pages.dev`
+      (no `/` at the end).
+    * **Authorized redirect URIs**: the same addresses **with** `/` at the end, e.g.
+      `https://halalhisab.mdnasirulislam.com/` and `https://halal-hisab.pages.dev/`.
+      A missing one shows Google's "Error 400: redirect_uri_mismatch" on that address.
     * **Create**, then copy the **Client ID** (a web app has no secret to keep).
 11. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository
     variable**: `GOOGLE_WEB_CLIENT_ID` = the Client ID (a secret with that name works too).
@@ -254,7 +256,7 @@ The last 10 backups are kept in Drive.
 ## Putting the web version online (Cloudflare Pages, free)
 
 GitHub builds the web version with every push to `main` (job "Web version (iPhone)") and
-puts it on Cloudflare Pages, which is free and works with a private repository. One-time
+puts it on Cloudflare Pages, which is free. One-time
 setup:
 
 1. Make a free account at https://dash.cloudflare.com (no domain needed).
