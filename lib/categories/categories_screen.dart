@@ -83,9 +83,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
                     child: Text(
-                      tr(
+                      tapTr(
                         'বেশি ব্যবহৃত আগে। কোনো ক্যাটাগরিতে চাপ দিয়ে সাব-ক্যাটাগরি যোগ, অন্য ক্যাটাগরিতে সরানো বা মার্জ করুন।',
                         'Most used first. Tap a category to add a sub-category, move it or merge it.',
+                        'বেশি ব্যবহৃত আগে। কোনো ক্যাটাগরিতে ক্লিক করে সাব-ক্যাটাগরি যোগ, অন্য ক্যাটাগরিতে সরানো বা মার্জ করুন।',
+                        'Most used first. Click a category to add a sub-category, move it or merge it.',
                       ),
                       style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
@@ -286,25 +288,31 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             runSpacing: 16,
             children: [
               for (final col in AppColors.categoryPalette)
-                GestureDetector(
-                  onTap: () {
-                    AppScope.read(context).updateCategory(c.copyWith(color: col.toARGB32()));
-                    Navigator.pop(ctx);
-                  },
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: col,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: [
-                        BoxShadow(color: col.withValues(alpha: 0.4), blurRadius: 8, offset: const Offset(0, 3)),
-                      ],
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () {
+                      AppScope.read(context).updateCategory(c.copyWith(color: col.toARGB32()));
+                      Navigator.pop(ctx);
+                    },
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: col,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(color: col.withValues(alpha: 0.4), blurRadius: 8, offset: const Offset(0, 3)),
+                        ],
+                      ),
+                      child: col.toARGB32() == c.color
+                          ? Icon(
+                              Icons.check_rounded,
+                              color: col.computeLuminance() > 0.4 ? AppColors.ink : Colors.white,
+                            )
+                          : null,
                     ),
-                    child: col.toARGB32() == c.color
-                        ? Icon(Icons.check_rounded, color: col.computeLuminance() > 0.4 ? AppColors.ink : Colors.white)
-                        : null,
                   ),
                 ),
             ],

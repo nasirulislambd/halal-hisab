@@ -20,6 +20,10 @@ void main() {
       state = AppState(await AppDatabase.open());
       await state.load();
     });
+    // A phone screen (the wide window layout has no tabs).
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       AppScope(
         state: state,

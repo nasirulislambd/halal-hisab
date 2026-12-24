@@ -5,6 +5,7 @@
 /// To show a number: `nd(123)` (Bangla digits when that setting is on).
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 enum AppLanguage { bn, en }
@@ -56,3 +57,14 @@ String nd(Object value) {
 
 /// "১২টি লেনদেন" / "12 transactions"
 String txnCount(int n) => tr('${nd(n)}টি লেনদেন', n == 1 ? '1 transaction' : '$n transactions');
+
+/// A computer with a mouse (the Windows app, or the web version opened on a computer):
+/// texts say "Click" there instead of "Tap".
+bool get usesMouse => switch (defaultTargetPlatform) {
+  TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
+  _ => false,
+};
+
+/// "Tap" on a phone, "Click" on a computer, for texts that tell the person what to press.
+String tapTr(String bnTap, String enTap, String bnClick, String enClick) =>
+    usesMouse ? tr(bnClick, enClick) : tr(bnTap, enTap);

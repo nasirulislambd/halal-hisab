@@ -273,7 +273,7 @@ class _SyncScreenState extends State<SyncScreen> {
                     SwitchListTile(
                       contentPadding: const EdgeInsets.fromLTRB(16, 4, 10, 0),
                       secondary: const Icon(Icons.sync_rounded, color: AppColors.brandGreen),
-                      title: Text(tr('সিঙ্ক চালু', 'Sync is on'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      title: Text(tr('সিঙ্ক', 'Sync'), style: const TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text(
                         s.enabled && s.email != null
                             ? s.email!

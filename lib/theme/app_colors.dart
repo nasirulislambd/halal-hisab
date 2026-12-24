@@ -11,7 +11,7 @@ class AppColors {
   static const forest = Color(0xFF062219);
   static const limeGreen = Color(0xFF83C912);
   static const brandGold = Color(0xFFF2B705);
-  static const amberDark = Color(0xFF9A6B00); // a yellow that is readable on white
+  static const amberDark = Color(0xFF8A5F00); // a yellow that is readable on white (5:1 on the paper colour)
   static const mint = Color(0xFFE3F1E9);
 
   // The logo's own colours (app icon, header logo, opening animation)
@@ -52,20 +52,21 @@ class AppColors {
     Color(0xFF9BE3C0),
   ];
 
-  /// Expense categories in the chart use yellow/amber and grey shades.
+  /// Expense categories in the chart use yellow/amber and grey shades. No very pale shade:
+  /// every one stays visible on a white card and on the dark background.
   static const debitShades = <Color>[
     Color(0xFFF2B705),
-    Color(0xFF2B302E),
-    Color(0xFFFFD95A),
-    Color(0xFF9A6B00),
-    Color(0xFF8A938F),
+    Color(0xFF59625E),
     Color(0xFFD99A00),
-    Color(0xFFFFEAA3),
-    Color(0xFF5A625F),
+    Color(0xFF8A5F00),
+    Color(0xFF8A938F),
+    Color(0xFFC9A227),
+    Color(0xFF3F4744),
+    Color(0xFFE0B84A),
   ];
 
   /// Small slices together as "Others"
-  static const others = Color(0xFFBFC6C2);
+  static const others = Color(0xFF9AA39F);
 
   /// Colours to choose from for category icons (all match the brand).
   static const categoryPalette = <Color>[

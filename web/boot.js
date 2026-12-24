@@ -35,7 +35,22 @@
   });
 })();
 
-// 3. The loading screen goes once the app has drawn its first picture.
+// 3. The app's own Light / Dark choice (Settings), remembered by the app in localStorage:
+//    the loading screen and the phone's status bar use it from the first moment, instead
+//    of flashing the phone's own theme first.
+(function () {
+  var t = null;
+  try { t = localStorage.getItem('hh_theme'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark') return;
+  document.documentElement.setAttribute('data-theme', t);
+  var color = t === 'dark' ? '#060A08' : '#F3F6F1';
+  var metas = document.querySelectorAll('meta[name="theme-color"]');
+  for (var i = 0; i < metas.length; i++) {
+    metas[i].setAttribute('content', color);
+  }
+})();
+
+// 4. The loading screen goes once the app has drawn its first picture.
 window.addEventListener('flutter-first-frame', function () {
   var s = document.getElementById('splash');
   if (s) s.remove();

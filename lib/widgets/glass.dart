@@ -232,22 +232,31 @@ class PillToggle<T> extends StatelessWidget {
                 children: [
                   for (final v in values)
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onChanged(v),
-                        child: Center(
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 200),
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontFamilyFallback: const ['HindSiliguri'],
-                              fontSize: dense ? 13 : 14.5,
-                              fontWeight: v == selected ? FontWeight.w700 : FontWeight.w500,
-                              color: v == selected
-                                  ? (selectedTextColor?.call(v) ?? scheme.onSurface)
-                                  : scheme.onSurfaceVariant,
+                      // Screen readers hear "button, selected"; a mouse shows the hand cursor.
+                      child: Semantics(
+                        button: true,
+                        selected: v == selected,
+                        inMutuallyExclusiveGroup: true,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onChanged(v),
+                            child: Center(
+                              child: AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 200),
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontFamilyFallback: const ['HindSiliguri'],
+                                  fontSize: dense ? 13 : 14.5,
+                                  fontWeight: v == selected ? FontWeight.w700 : FontWeight.w500,
+                                  color: v == selected
+                                      ? (selectedTextColor?.call(v) ?? scheme.onSurface)
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                child: Text(label(v), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
                             ),
-                            child: Text(label(v), maxLines: 1, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),
@@ -273,8 +282,11 @@ class BigButton extends StatelessWidget {
     this.color,
     this.textColor = Colors.white,
     this.height = 54,
+    this.tooltip,
   });
 
+  /// Shown on mouse hover, e.g. the keyboard shortcut in the Windows app.
+  final String? tooltip;
   final String label;
   final VoidCallback? onTap;
   final IconData? icon;
@@ -286,7 +298,8 @@ class BigButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return Opacity(
+    final bigText = MediaQuery.textScalerOf(context).scale(10) > 12;
+    final button = Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Container(
         height: height,
@@ -307,24 +320,31 @@ class BigButton extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: onTap,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[Icon(icon, color: textColor, size: 22), const SizedBox(width: 8)],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: textColor, fontSize: 16, fontWeight: FontWeight.w700),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // With a large phone font the icon steps aside, so the words fit.
+                  if (icon != null && !bigText) ...[Icon(icon, color: textColor, size: 22), const SizedBox(width: 8)],
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(color: textColor, fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }
 
@@ -370,14 +390,17 @@ class GlassPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: floating,
-        appBar: AppBar(title: Text(title), actions: [...actions, const SizedBox(width: 8)]),
-        // On a wide window (the Windows app) pages keep a readable width in the middle.
-        body: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: body),
+      // On a wide window (the Windows app) pages keep a readable width in the middle; the title,
+      // the page's buttons and its round + button line up with that column, not the window edges.
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            floatingActionButton: floating,
+            appBar: AppBar(title: Text(title), actions: [...actions, const SizedBox(width: 8)]),
+            body: body,
+          ),
         ),
       ),
     );

@@ -11,6 +11,8 @@ import '../utils/money.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
 import '../widgets/undo_snack.dart';
+import 'home_screen.dart';
+import 'overview_screen.dart';
 
 /// Tab 2: transactions grouped by day.
 /// Tap = edit (with a delete button there too). Long press = select; then tap more
@@ -35,6 +37,36 @@ class _DayGroup {
 class _TransactionsScreenState extends State<TransactionsScreen> with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
+
+  /// The tip about selecting many at once is shown until it is closed or selecting is used.
+  static const _tipKey = 'tip_select_seen';
+  bool _showTip = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTip();
+  }
+
+  Future<void> _loadTip() async {
+    final state = AppScope.read(context);
+    final seen = await state.db.getMeta(_tipKey);
+    if (!mounted || seen == '1') return;
+    setState(() => _showTip = true);
+    state.selection.addListener(_selectionUsed);
+  }
+
+  void _selectionUsed() {
+    if (AppScope.read(context).selection.value.isNotEmpty) _closeTip();
+  }
+
+  void _closeTip() {
+    if (!_showTip) return;
+    final state = AppScope.read(context);
+    state.selection.removeListener(_selectionUsed);
+    setState(() => _showTip = false);
+    state.db.setMeta(_tipKey, '1');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,11 +95,13 @@ class _TransactionsScreenState extends State<TransactionsScreen> with AutomaticK
   }
 
   Widget _list(AppState state, List<_DayGroup> groups, Set<int> selected) {
+    final tip = _showTip && selected.isEmpty;
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-      itemCount: groups.length,
-      itemBuilder: (context, i) {
-        final g = groups[i];
+      itemCount: groups.length + (tip ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (tip && index == 0) return _SelectTip(onClose: _closeTip);
+        final g = groups[index - (tip ? 1 : 0)];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -156,65 +190,158 @@ class _TxnTile extends StatelessWidget {
     final radius = BorderRadius.vertical(top: Radius.circular(first ? 22 : 0), bottom: Radius.circular(last ? 22 : 0));
 
     final state = AppScope.read(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: () => selecting ? state.toggleSelected(txn.id!) : showEntrySheet(context, existing: txn),
-        onLongPress: () => state.toggleSelected(txn.id!),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            color: selected ? AppColors.limeGreen.withValues(alpha: 0.22) : Colors.transparent,
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
-          child: Row(
-            children: [
-              selected
-                  ? Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: AppColors.brandGreen,
-                        borderRadius: BorderRadius.circular(42 * 0.34),
+    final mouse = usesMouse;
+    final kind = isCredit ? tr('আয়', 'Income') : tr('খরচ', 'Expense');
+    return Semantics(
+      label: [
+        '$kind ${formatMoney(txn.amount, withSymbol: true)}',
+        label,
+        if (txn.note.isNotEmpty) txn.note,
+        fmtTime(txn.dateTime),
+      ].join(', '),
+      selected: selected,
+      button: true,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => selecting ? state.toggleSelected(txn.id!) : showEntrySheet(context, existing: txn),
+          onLongPress: () => state.toggleSelected(txn.id!),
+          // With a mouse: right-click for Edit / Select / Move / Delete.
+          onSecondaryTapUp: mouse ? (d) => _contextMenu(context, d.globalPosition) : null,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              color: selected ? AppColors.limeGreen.withValues(alpha: 0.22) : Colors.transparent,
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+            child: Row(
+              children: [
+                // With a mouse a checkbox selects, like on the "Use from PC" page.
+                if (mouse) ...[
+                  SizedBox(
+                    width: 32,
+                    child: Checkbox(
+                      value: selected,
+                      onChanged: (_) => state.toggleSelected(txn.id!),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                selected && !mouse
+                    ? Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: AppColors.brandGreen,
+                          borderRadius: BorderRadius.circular(42 * 0.34),
+                        ),
+                        child: const Icon(Icons.check_rounded, color: Colors.white),
+                      )
+                    : CategoryAvatar(category: category, size: 42),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
                       ),
-                      child: const Icon(Icons.check_rounded, color: Colors.white),
-                    )
-                  : CategoryAvatar(category: category, size: 42),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      [if (txn.note.isNotEmpty) txn.note, fmtTime(txn.dateTime)].join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        [if (txn.note.isNotEmpty) txn.note, fmtTime(txn.dateTime)].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '${isCredit ? '+' : '−'}${formatMoney(txn.amount)}',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: isCredit ? AppColors.credit(context) : AppColors.debit(context),
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                const SizedBox(width: 10),
+                Text(
+                  '${isCredit ? '+' : '−'}${formatMoney(txn.amount)}',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: isCredit ? AppColors.credit(context) : AppColors.debit(context),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _contextMenu(BuildContext context, Offset at) async {
+    final state = AppScope.read(context);
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final v = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(value: 'edit', child: Text(tr('এডিট', 'Edit'))),
+        PopupMenuItem(value: 'select', child: Text(selected ? tr('বাছাই বাদ', 'Unselect') : tr('বাছাই', 'Select'))),
+        PopupMenuItem(value: 'move', child: Text(tr('অন্য ক্যাটাগরিতে সরান…', 'Move to category…'))),
+        PopupMenuItem(value: 'delete', child: Text(tr('মুছুন…', 'Delete…'))),
+      ],
+    );
+    if (v == null || !context.mounted) return;
+    switch (v) {
+      case 'edit':
+        showEntrySheet(context, existing: txn);
+      case 'select':
+        state.toggleSelected(txn.id!);
+      case 'move':
+        state.selection.value = {txn.id!};
+        await moveSelectedTxns(context);
+      case 'delete':
+        await confirmAndDeleteTxn(context, txn);
+    }
+  }
+}
+
+/// One-time tip on the phone: long-press selects many entries at once.
+class _SelectTip extends StatelessWidget {
+  const _SelectTip({required this.onClose});
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SoftCard(
+        padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+        child: Row(
+          children: [
+            const Icon(Icons.touch_app_outlined, color: AppColors.brandGreen, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                tapTr(
+                  'টিপ: কোনো লেনদেন চেপে ধরে রাখলে অনেকগুলো একসাথে বাছাই করে সরাতে বা মুছতে পারবেন।',
+                  'Tip: long-press an entry to select many at once, then move or delete them together.',
+                  'টিপ: পাশের বক্সে টিক দিয়ে বা রাইট-ক্লিক করে অনেকগুলো একসাথে বাছাই করুন।',
+                  'Tip: tick the boxes, or right-click an entry, to select many at once.',
+                ),
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, height: 1.35),
+              ),
+            ),
+            IconButton(
+              tooltip: tr('বন্ধ', 'Close'),
+              onPressed: onClose,
+              icon: const Icon(Icons.close_rounded, size: 20),
+            ),
+          ],
         ),
       ),
     );
@@ -228,6 +355,12 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final scheme = Theme.of(context).colorScheme;
+    // Before the very first entry: the welcome card with what to do first.
+    if (state.loaded && state.allTransactions.isEmpty) {
+      return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: const [FirstRunCard()]);
+    }
+    // The side-by-side layout (computer) has no + at the bottom, so it gets its own buttons.
+    final wide = MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom;
     return Center(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(32, 32, 32, 120),
@@ -249,10 +382,40 @@ class _Empty extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
             ),
             const SizedBox(height: 4),
-            Text(
-              tr('নিচের + বাটন চেপে যোগ করুন', 'Tap + below to add one'),
-              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-            ),
+            if (wide) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.expenseAccent,
+                      foregroundColor: AppColors.onExpenseAccent,
+                    ),
+                    onPressed: () => showEntrySheet(context, type: TxType.debit),
+                    icon: const Icon(Icons.remove_rounded),
+                    label: Text('${tr('খরচ যোগ', 'Add expense')}  (Ctrl+E)'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => showEntrySheet(context, type: TxType.credit),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text('${tr('আয় যোগ', 'Add income')}  (Ctrl+I)'),
+                  ),
+                ],
+              ),
+            ] else
+              Text(
+                tapTr(
+                  'নিচের + বাটন চেপে যোগ করুন',
+                  'Tap + below to add one',
+                  'নিচের + বাটনে ক্লিক করে যোগ করুন',
+                  'Click + below to add one',
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+              ),
           ],
         ),
       ),

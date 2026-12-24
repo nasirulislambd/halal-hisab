@@ -69,7 +69,12 @@ Future<void> showAiPromptSheet(BuildContext context) {
     builder: (ctx) {
       final scheme = Theme.of(ctx).colorScheme;
       final steps = [
-        tr('নিচের বোতাম চেপে প্রম্পট কপি করুন।', 'Tap the button below to copy the prompt.'),
+        tapTr(
+          'নিচের বোতাম চেপে প্রম্পট কপি করুন।',
+          'Tap the button below to copy the prompt.',
+          'নিচের বোতামে ক্লিক করে প্রম্পট কপি করুন।',
+          'Click the button below to copy the prompt.',
+        ),
         tr(
           'যেকোনো ফ্রি AI চ্যাট খুলুন: ChatGPT, Gemini বা Claude।',
           'Open any free AI chat: ChatGPT, Gemini or Claude.',

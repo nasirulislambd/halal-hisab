@@ -70,6 +70,9 @@ class _EntrySheetState extends State<EntrySheet> {
   late DateTime dateTime = widget.existing?.dateTime ?? DateTime.now();
   int? categoryId;
   String? error;
+
+  /// Which box the error is about, so it is shown right under that box.
+  _Err? errorAt;
   String? savedInfo;
   bool saving = false;
   final amountFocus = FocusNode();
@@ -82,6 +85,9 @@ class _EntrySheetState extends State<EntrySheet> {
     final e = widget.existing;
     amountCtrl = TextEditingController(text: e == null ? '' : plainMoney(e.amount).replaceAll('.00', ''));
     categoryId = e?.categoryId;
+    amountFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
     if (!editing) {
       WidgetsBinding.instance.addPostFrameCallback((_) => amountFocus.requestFocus());
     }
@@ -112,7 +118,12 @@ class _EntrySheetState extends State<EntrySheet> {
   void _equals() {
     final v = evaluateAmount(amountCtrl.text);
     if (v == null) {
-      if (hasOperator(amountCtrl.text)) setState(() => error = tr('হিসাবটা ঠিক নেই', 'The sum is not complete'));
+      if (hasOperator(amountCtrl.text)) {
+        setState(() {
+          error = tr('হিসাবটা ঠিক নেই', 'The sum is not complete');
+          errorAt = _Err.amount;
+        });
+      }
       return;
     }
     final text = plainMoney(v).replaceAll('.00', '');
@@ -145,11 +156,19 @@ class _EntrySheetState extends State<EntrySheet> {
   Future<void> _save({required bool another}) async {
     final amount = evaluateAmount(amountCtrl.text);
     if (amount == null || amount <= 0) {
-      setState(() => error = tr('সঠিক টাকার পরিমাণ লিখুন', 'Enter a valid amount'));
+      setState(() {
+        error = tr('সঠিক টাকার পরিমাণ লিখুন', 'Enter a valid amount');
+        errorAt = _Err.amount;
+      });
+      amountFocus.requestFocus();
       return;
     }
     if (categoryId == null) {
-      setState(() => error = tr('একটা ক্যাটাগরি বাছুন', 'Choose a category'));
+      setState(() {
+        error = tr('একটা ক্যাটাগরি বাছুন', 'Choose a category');
+        errorAt = _Err.category;
+      });
+      FocusManager.instance.primaryFocus?.unfocus();
       return;
     }
     setState(() {
@@ -249,68 +268,88 @@ class _EntrySheetState extends State<EntrySheet> {
             ),
             const SizedBox(height: 16),
 
-            // Amount
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
-              decoration: BoxDecoration(
-                color: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: accent.withValues(alpha: 0.6), width: 1.5),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: amountCtrl,
-                    focusNode: amountFocus,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                    style: TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
-                      color: amountColor,
-                      letterSpacing: -0.5,
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: nd(0),
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      prefixText: '$taka ',
-                      prefixStyle: TextStyle(fontSize: 28, color: amountColor, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (final op in ['+', '−', '×', '÷'])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _OpKey(op: op, onTap: () => _insertOp(op)),
-                        ),
-                      // "=" puts the result in the box (Save also works out the sum by itself)
-                      _OpKey(op: '=', onTap: _equals, color: accent, textColor: onAccent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          preview != null
-                              ? '= ${formatMoney(preview, withSymbol: true)}'
-                              : tr('ক্যালকুলেটর', 'Calculator'),
-                          textAlign: TextAlign.right,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: preview != null
-                              ? TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor)
-                              : TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                        ),
+            // Amount (the calculator keys count as part of the box, so pressing them keeps the keyboard)
+            TextFieldTapRegion(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+                decoration: BoxDecoration(
+                  color: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: errorAt == _Err.amount
+                      ? Border.all(color: AppColors.negative(context), width: 2)
+                      : Border.all(color: accent.withValues(alpha: 0.6), width: 1.5),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: amountCtrl,
+                      focusNode: amountFocus,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                      style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        color: amountColor,
+                        letterSpacing: -0.5,
                       ),
-                      const SizedBox(width: 6),
-                    ],
-                  ),
-                ],
+                      onChanged: (_) => setState(() {
+                        if (errorAt == _Err.amount) errorAt = error = null;
+                      }),
+                      // iPhone's number keyboard has no "Done": tapping elsewhere closes it.
+                      onTapOutside: (_) => amountFocus.unfocus(),
+                      decoration: InputDecoration(
+                        hintText: nd(0),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                        prefixText: '$taka ',
+                        prefixStyle: TextStyle(fontSize: 28, color: amountColor, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        for (final op in ['+', '−', '×', '÷'])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: _OpKey(op: op, onTap: () => _insertOp(op)),
+                          ),
+                        // "=" puts the result in the box (Save also works out the sum by itself)
+                        _OpKey(op: '=', onTap: _equals, color: accent, textColor: onAccent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            preview != null
+                                ? '= ${formatMoney(preview, withSymbol: true)}'
+                                : amountFocus.hasFocus
+                                ? ''
+                                : tr('ক্যালকুলেটর', 'Calculator'),
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: preview != null
+                                ? TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor)
+                                : TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                        // Closes the keyboard (the iPhone number keyboard has no Done key).
+                        if (amountFocus.hasFocus)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: tr('কিবোর্ড বন্ধ', 'Close keyboard'),
+                            onPressed: () => amountFocus.unfocus(),
+                            icon: const Icon(Icons.keyboard_hide_outlined),
+                          )
+                        else
+                          const SizedBox(width: 6),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
+            if (error != null && errorAt == _Err.amount) _ErrorLine(error!),
             const SizedBox(height: 16),
 
             // Category
@@ -338,7 +377,10 @@ class _EntrySheetState extends State<EntrySheet> {
                     selected: c.id == categoryId,
                     color: accent,
                     onColor: onAccent,
-                    onTap: () => setState(() => categoryId = c.id),
+                    onTap: () => setState(() {
+                      categoryId = c.id;
+                      if (errorAt == _Err.category) errorAt = error = null;
+                    }),
                   ),
                 _CatChip(
                   label: tr('নতুন', 'New'),
@@ -348,11 +390,17 @@ class _EntrySheetState extends State<EntrySheet> {
                   onColor: onAccent,
                   onTap: () async {
                     final c = await showNewCategoryDialog(context);
-                    if (c != null) setState(() => categoryId = c.id);
+                    if (c != null) {
+                      setState(() {
+                        categoryId = c.id;
+                        if (errorAt == _Err.category) errorAt = error = null;
+                      });
+                    }
                   },
                 ),
               ],
             ),
+            if (error != null && errorAt == _Err.category) _ErrorLine(error!),
             const SizedBox(height: 18),
 
             // Note (no suggestion list: it covered the screen and was hard to close)
@@ -390,14 +438,7 @@ class _EntrySheetState extends State<EntrySheet> {
               ],
             ),
 
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  error!,
-                  style: TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w700),
-                ),
-              ),
+            if (error != null && errorAt == null) _ErrorLine(error!),
             if (savedInfo != null && error == null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -415,7 +456,7 @@ class _EntrySheetState extends State<EntrySheet> {
                     style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                     onPressed: saving ? null : () => editing ? Navigator.pop(context) : _save(another: true),
                     child: Text(
-                      editing ? tr('বাতিল', 'Cancel') : tr('সেভ করে আরেকটা', 'Save & add another'),
+                      editing ? tr('বাতিল', 'Cancel') : tr('সেভ + নতুন', 'Save + new'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -457,8 +498,8 @@ class _OpKey extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: SizedBox(
-          width: 42,
-          height: 36,
+          width: 44,
+          height: 44,
           child: Center(
             child: Text(
               op,
@@ -504,7 +545,7 @@ class _CatChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -521,6 +562,34 @@ class _CatChip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+enum _Err { amount, category }
+
+/// An error shown right under the box it is about: amber, with an icon (never red).
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.negative(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, left: 4),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline_rounded, size: 18, color: c),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: c, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }

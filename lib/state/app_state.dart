@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
 import '../l10n/lang.dart';
+import '../platform/theme_memory.dart';
 import '../theme/app_colors.dart';
 
 /// One chart slice / one row of the category list.
@@ -25,10 +26,12 @@ class CategorySlice {
   Color color = AppColors.others;
 }
 
+/// The chart opens on Expense: the question most people ask is "where did my money go?".
+/// "All" shows income against expense; it never mixes their categories in one circle.
 enum ChartMode {
-  all('সব', 'All'),
   debit('খরচ', 'Expense'),
-  credit('আয়', 'Income');
+  credit('আয়', 'Income'),
+  all('সব', 'All');
 
   const ChartMode(this._bn, this._en);
   final String _bn;
@@ -86,11 +89,13 @@ class AppState extends ChangeNotifier {
     // English by default. If Bangla was chosen before, it stays Bangla.
     Lang.language = l == 'bn' ? AppLanguage.bn : AppLanguage.en;
     Lang.bnDigits = (await db.getMeta('bn_digits')) != '0';
-    _themeMode = switch (await db.getMeta('theme')) {
+    final theme = await db.getMeta('theme');
+    _themeMode = switch (theme) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    rememberThemeForStart(theme ?? 'system');
   }
 
   Future<void> setLanguage(AppLanguage l) async {
@@ -107,11 +112,13 @@ class AppState extends ChangeNotifier {
 
   Future<void> setThemeMode(ThemeMode m) async {
     _themeMode = m;
-    await db.setMeta('theme', switch (m) {
+    final v = switch (m) {
       ThemeMode.light => 'light',
       ThemeMode.dark => 'dark',
       _ => 'system',
-    });
+    };
+    rememberThemeForStart(v);
+    await db.setMeta('theme', v);
     notifyListeners();
   }
 
@@ -207,6 +214,13 @@ class AppState extends ChangeNotifier {
     }();
   }
 
+  /// How many entries a filter would show (for the filter sheet's button), with the period as it is.
+  int countWith(FilterCriteria f) {
+    final w = f.dateActive ? f.dateWindow : _period.window();
+    final cats = f.categoriesActive ? withSubs(f.categoryIds) : null;
+    return _all.where((t) => w.contains(t.dateTime) && f.matchesNonDate(t, categoryIds: cats)).length;
+  }
+
   int get totalCredit => visible.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
   int get totalDebit => visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
   int get balance => totalCredit - totalDebit;
@@ -240,9 +254,14 @@ class AppState extends ChangeNotifier {
             )
             .toList()
           ..sort((a, b) => b.amount.compareTo(a.amount));
-    final total = list.fold<int>(0, (s, c) => s + c.amount);
+    // Each category's share of its own kind: an expense of all expenses, an income of all income.
+    final totals = <TxType, int>{};
+    for (final c in list) {
+      totals[c.type] = (totals[c.type] ?? 0) + c.amount;
+    }
     var ci = 0, di = 0;
     for (final s in list) {
+      final total = totals[s.type] ?? 0;
       s.percent = total == 0 ? 0 : s.amount * 100 / total;
       if (s.type == TxType.credit) {
         s.color = AppColors.creditShades[ci++ % AppColors.creditShades.length];
