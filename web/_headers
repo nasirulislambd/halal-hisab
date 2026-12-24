@@ -13,6 +13,8 @@
   ! X-Robots-Tag
 /privacy
   ! X-Robots-Tag
+/sitemap.xml
+  ! X-Robots-Tag
 
 # Always check for a new version of these (the rest is versioned by sw.js).
 /

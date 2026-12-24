@@ -46,7 +46,7 @@ files.sort()
 
 # Never cached by the service worker itself, or only meaningful to the host.
 skip = {'sw.js', '_headers', '_redirects', 'version.json', '.last_build_id', 'robots.txt',
-        'about.html', 'privacy.html'}
+        'about.html', 'privacy.html', 'sitemap.xml'}
 cached = [f for f in files if f not in skip]
 
 h = hashlib.sha256()

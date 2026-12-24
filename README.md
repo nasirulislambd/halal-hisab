@@ -292,6 +292,10 @@ domains** (a domain you own, so Google can verify it). Then **Audience → Publi
 the site moves to another address, use that one instead (and change the address written in
 `web/privacy.html`). The contact address on both pages is `hello@mdnasirulislam.com`.
 
+`web/sitemap.xml` lists these two pages and `web/robots.txt` points to it, so the sitemap
+to submit in Google Search Console is `https://halalhisab.mdnasirulislam.com/sitemap.xml`.
+The app itself stays out of search (`Disallow: /` and `X-Robots-Tag: noindex`).
+
 The privacy policy describes what the app really does with data. When a change makes the
 app keep, send or use data in a new way, update `web/privacy.html` (and its effective date)
 in the same pull request.
