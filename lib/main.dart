@@ -9,6 +9,7 @@ import 'data/database.dart';
 import 'pc_access/pc_server.dart';
 import 'platform/db_setup.dart';
 import 'platform/platform.dart';
+import 'platform/window_frame.dart';
 import 'security/app_lock.dart';
 import 'state/app_state.dart';
 import 'sync/drive_sync.dart';
@@ -43,6 +44,8 @@ Future<void> main() async {
   await backup.load();
   final sync = DriveSync.of(state);
   await sync.load();
+  // Windows app: its own, taller title bar (see window_frame_io.dart).
+  await setUpWindowFrame();
   runApp(HalalHisabApp(state: state));
 
   // Automatic Google Drive backup (only if the user turned it on): checked a few
