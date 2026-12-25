@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/lang.dart';
+import 'platform/window_frame.dart';
 import 'security/app_lock.dart';
 import 'security/lock_screen.dart';
 import 'screens/home_screen.dart';
@@ -53,9 +54,10 @@ class HalalHisabApp extends StatelessWidget {
                 systemNavigationBarColor: Colors.transparent,
                 systemNavigationBarContrastEnforced: false,
               ),
-              // The app lock covers every page, not only the first one.
+              // The app lock covers every page, not only the first one. The Windows app's
+              // title bar stays above it, so the window can still be moved and closed.
               child: _BanglaSize(
-                child: LockGate(lock: AppLock.of(state.db), child: child!),
+                child: withTitleBar(LockGate(lock: AppLock.of(state.db), child: child!)),
               ),
             );
           },

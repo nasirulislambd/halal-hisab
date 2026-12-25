@@ -32,6 +32,9 @@ dependencies:
   archive: ^4.7.1
   # Browser APIs for the web version (already a sub-dependency).
   web: ^1.1.1
+  # Windows app: its own, taller title bar (window_frame_io.dart). Only the Windows app
+  # calls it; its native part is not built for the phone app (see hooks below).
+  window_manager: ^0.7.2
 
 dev_dependencies:
   flutter_test:
@@ -88,3 +91,7 @@ hooks:
       source:
         android: system
         default: sqlite3
+    # window_manager's native library is only needed in the Windows app, so the APK stays
+    # the same, and the tests (which run on Linux) need no GTK.
+    cnativeapi:
+      skip_platforms: [android, ios, linux]
