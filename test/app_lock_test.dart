@@ -18,8 +18,11 @@ void main() {
   });
 
   tearDown(() async {
-    // Let the lock's small background writes finish first.
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    // Let the lock's small background writes (not awaited by checkPin and unlock) finish
+    // first: sqflite runs a database's statements one after another, so this query only
+    // answers once every write queued before it is done. A fixed wait was too short on a
+    // slow CI runner.
+    await db.db.rawQuery('SELECT 1');
     await db.db.close();
     await dir.delete(recursive: true);
   });
