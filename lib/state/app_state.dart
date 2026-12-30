@@ -259,7 +259,26 @@ class AppState extends ChangeNotifier {
   int get loanBalance => loansInView ? _loans.fold(0, (s, l) => s + l.balanceIn(window.contains)) : 0;
   bool get loansInView => !filterActive;
 
+  /// Income − expense (and loans) of what is shown
   int get balance => totalCredit - totalDebit + loanBalance;
+
+  /// All the money there was at the start of [end] (null = with everything there is), whatever
+  /// period or filter is chosen.
+  int balanceBefore(DateTime? end) {
+    bool before(DateTime d) => end == null || d.isBefore(end);
+    return _all.fold(0, (s, t) => before(t.dateTime) ? s + t.signedAmount : s) +
+        _loans.fold(0, (s, l) => s + l.balanceIn(before));
+  }
+
+  /// The balance before the period shown. null = all time, or a filter shows only some of the
+  /// transactions, so there is no balance of a day to tell.
+  int? get opening => openingOf(window, everything: !filterActive);
+
+  int? openingOf(DateWindow w, {required bool everything}) => !everything || (w.start == null && w.end == null)
+      ? null
+      : w.start == null
+      ? 0
+      : balanceBefore(w.start);
 
   /// Split by main category (a sub-category's money counts for its main category).
   /// Percentages are of the total of everything shown (like the old app).

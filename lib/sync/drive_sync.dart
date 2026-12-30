@@ -21,7 +21,6 @@ import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
-import '../utils/bn_date.dart';
 import '../utils/fnv.dart';
 import 'sync_data.dart';
 
@@ -491,18 +490,6 @@ class DriveSync extends ChangeNotifier {
       _debounce = Timer(changeDelay, () => syncNow());
     }
     return changedHere || changedThere ? SyncOutcome.done : SyncOutcome.unchanged;
-  }
-
-  String statusLine() {
-    if (!enabled) {
-      return tr(
-        'বন্ধ আছে। ফোন আর কম্পিউটার দুটোতেই একই Google অ্যাকাউন্টে চালু করলে দুটোতে একই হিসাব থাকবে।',
-        'Off. Turn it on on your phone and your computer with the same Google account to keep the same data on both.',
-      );
-    }
-    final l = last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(last!)}, ${fmtTime(last!)}';
-    final waiting = dirty ? tr('\nনতুন পরিবর্তন পাঠানোর অপেক্ষায়', '\nNew changes are waiting to be sent') : '';
-    return tr('শেষ সিঙ্ক: $l$waiting', 'Last sync: $l$waiting');
   }
 
   @override

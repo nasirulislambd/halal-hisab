@@ -8,8 +8,9 @@ import '../entry/entry_sheet.dart';
 import '../filters/filter_banner.dart';
 import '../filters/filter_sheet.dart';
 import '../filters/period_bar.dart';
+import '../backup/drive_screen.dart';
 import '../backup/web_auth.dart';
-import '../import_export/backup_screen.dart';
+import '../import_export/files_screen.dart';
 import '../l10n/lang.dart';
 import '../loans/loan_sheet.dart';
 import '../loans/loans_screen.dart';
@@ -18,7 +19,6 @@ import '../report/report_screen.dart';
 import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
 import '../sync/drive_sync.dart';
-import '../sync/sync_screen.dart';
 import '../sync/sync_strip.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
@@ -274,12 +274,7 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
     final r = WebAuth.resume.value;
     WebAuth.resume.value = null;
     if (r == null || !mounted) return;
-    final Widget? page = r.startsWith('sync_')
-        ? SyncScreen(resume: r)
-        : r.startsWith('backup_')
-        ? BackupScreen(resume: r)
-        : null;
-    if (page != null) Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DriveScreen(resume: r)));
   }
 
   @override
@@ -547,19 +542,19 @@ class _Header extends StatelessWidget {
       items: [
         item('cat', Icons.category_outlined, tr('ক্যাটাগরি', 'Categories')),
         item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
-        item('sync', Icons.sync_rounded, tr('ফোন ও কম্পিউটারে সিঙ্ক', 'Sync phone & computer')),
-        item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
+        item('drive', Icons.cloud_outlined, 'Google Drive'),
+        item('files', Icons.file_open_outlined, tr('ফাইল ও ইমপোর্ট', 'Files & import')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'sync', child: _SyncState()),
+        const PopupMenuItem(value: 'drive', child: _SyncState()),
       ],
     );
     if (v == null || !btnContext.mounted) return;
     final Widget page = switch (v) {
       'cat' => const CategoriesScreen(),
       'pdf' => const ReportScreen(),
-      'backup' => const BackupScreen(),
-      'sync' => const SyncScreen(),
+      'files' => const FilesScreen(),
+      'drive' => const DriveScreen(),
       _ => const SettingsScreen(),
     };
     Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));
@@ -737,7 +732,7 @@ class _SyncState extends StatelessWidget {
   }
 }
 
-/// Shown in the header while sync is on: the state at a glance; a tap opens the sync page.
+/// Shown in the header while sync is on: the state at a glance; a tap opens the Google Drive page.
 class _SyncBadge extends StatelessWidget {
   const _SyncBadge();
 
@@ -761,7 +756,7 @@ class _SyncBadge extends StatelessWidget {
             icon: icon,
             tooltip: tip,
             badge: sync.lastError != null,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncScreen())),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DriveScreen())),
           ),
         );
       },
