@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
+import '../filters/period.dart';
 import '../l10n/lang.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
@@ -18,7 +19,17 @@ class ReportData {
     required this.filterText,
     required this.groupByCategory,
     this.labels = const {},
-  });
+    List<Loan> loans = const [],
+    this.window = const DateWindow(null, null),
+  }) : loans =
+           loans
+               .where(
+                 (l) =>
+                     (window.end == null || l.date.isBefore(window.end!)) &&
+                     (l.paidAt == null || window.start == null || !l.paidAt!.isBefore(window.start!)),
+               )
+               .toList()
+             ..sort((a, b) => a.date.compareTo(b.date));
 
   /// Transactions for the report (any order)
   final List<Txn> txns;
@@ -29,6 +40,21 @@ class ReportData {
 
   /// Full names ("Transport › Rickshaw"); falls back to [categories].
   final Map<int, String> labels;
+
+  /// The loans that matter in this period, oldest first: taken or given before its end, and
+  /// not paid back before its start. Empty when the report shows only some transactions.
+  final List<Loan> loans;
+  final DateWindow window;
+
+  /// The loans' part of the balance (see [Loan.balanceIn])
+  int get loanBalance => loans.fold(0, (s, l) => s + l.balanceIn(window.contains));
+  int get balance => credit - debit + loanBalance;
+
+  /// The day [l] was paid back, as things stood at the end of the period (null = still unpaid then).
+  DateTime? paidBy(Loan l) =>
+      l.paidAt == null || (window.end != null && !l.paidAt!.isBefore(window.end!)) ? null : l.paidAt;
+  int unpaidAtEnd(LoanSide side) =>
+      loans.where((l) => l.side == side && paidBy(l) == null).fold(0, (s, l) => s + l.amount);
 
   int get credit => txns.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
   int get debit => txns.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
@@ -171,17 +197,19 @@ class ReportRenderer {
     // 2. Totals
     _put(
       _Item(70, (c, y) {
-        final w = (contentW - 16) / 3;
         final items = [
           (tr('মোট আয়', 'Total income'), formatMoney(d.credit, withSymbol: true), _green),
           (tr('মোট খরচ', 'Total expense'), formatMoney(d.debit, withSymbol: true), _ink),
+          if (d.loans.isNotEmpty)
+            (tr('দেনা-পাওনা', 'Loans'), formatMoney(d.loanBalance, withSymbol: true, showPlus: true), _ink),
           (
             tr('ব্যালেন্স', 'Balance'),
-            formatMoney(d.credit - d.debit, withSymbol: true, showPlus: true),
-            d.credit - d.debit < 0 ? _amber : _deep,
+            formatMoney(d.balance, withSymbol: true, showPlus: true),
+            d.balance < 0 ? _amber : _deep,
           ),
         ];
-        for (var i = 0; i < 3; i++) {
+        final w = (contentW - 8 * (items.length - 1)) / items.length;
+        for (var i = 0; i < items.length; i++) {
           final x = margin + i * (w + 8);
           c.drawRRect(RRect.fromLTRBR(x, y + 4, x + w, y + 60, const Radius.circular(10)), Paint()..color = _zebra);
           c.drawRRect(
@@ -192,7 +220,7 @@ class ReportRenderer {
               ..strokeWidth = 0.8,
           );
           _text(c, items[i].$1, x + 12, y + 13, w - 24, 9, _muted, w: FontWeight.w600);
-          _text(c, items[i].$2, x + 12, y + 29, w - 24, 15, items[i].$3, w: FontWeight.w800);
+          _text(c, items[i].$2, x + 12, y + 29, w - 24, items.length > 3 ? 13 : 15, items[i].$3, w: FontWeight.w800);
         }
       }),
     );
@@ -405,6 +433,70 @@ class ReportRenderer {
         }),
       );
     }
+    if (d.loans.isNotEmpty) _composeLoans();
+  }
+
+  // Loan table columns (x, width)
+  static const _lDate = (0.0, 62.0);
+  static const _lSide = (62.0, 58.0);
+  static const _lName = (120.0, 116.0);
+  static const _lNote = (236.0, 143.0);
+  static const _lPaid = (379.0, 72.0);
+  static const _lAmount = (451.0, 76.0);
+
+  /// 6. The loans, and what was still unpaid at the end of the period
+  void _composeLoans() {
+    final d = data;
+    _gap(12);
+    if (_y + 26 + 20 + 17 * 2 > bottomLimit) _newPage();
+    _put(_sectionTitle(tr('দেনা-পাওনা', 'Loans')));
+    final head = _Item(20, (c, y) {
+      _headBg(c, y);
+      void h(String s, (double, double) col, {TextAlign a = TextAlign.left}) =>
+          _text(c, s, margin + col.$1 + 6, y + 5, col.$2 - 12, 8.5, Colors.white, w: FontWeight.w700, align: a);
+      h(tr('তারিখ', 'Date'), _lDate);
+      h(tr('ধরন', 'Type'), _lSide);
+      h(tr('নাম', 'Name'), _lName);
+      h(tr('নোট', 'Note'), _lNote);
+      h(tr('শোধ', 'Paid on'), _lPaid);
+      h(tr('টাকা', 'Amount'), _lAmount, a: TextAlign.right);
+    });
+    _repeatHeader = head;
+    _put(head);
+    for (var i = 0; i < d.loans.length; i++) {
+      final l = d.loans[i];
+      final paid = d.paidBy(l);
+      _put(
+        _Item(17, (c, y) {
+          if (i.isOdd) c.drawRect(Rect.fromLTWH(margin, y, contentW, 17), Paint()..color = _zebra);
+          _cell(c, fmtDate(l.date), _lDate, y, _ink);
+          _cell(c, l.side.label, _lSide, y, _muted);
+          _cell(c, l.name, _lName, y, _ink, bold: true);
+          _cell(c, l.note, _lNote, y, _muted);
+          _cell(c, paid == null ? tr('বাকি', 'Unpaid') : fmtDate(paid), _lPaid, y, paid == null ? _amber : _green);
+          _cell(c, formatMoney(l.amount), _lAmount, y, _ink, bold: true, right: true);
+        }),
+      );
+    }
+    _repeatHeader = null;
+    _gap(4);
+    final when = d.window.end == null ? '' : ' (${fmtDate(d.window.end!.subtract(const Duration(hours: 12)))})';
+    _put(
+      _Item(24, (c, y) {
+        c.drawRect(Rect.fromLTWH(margin, y, contentW, 22), Paint()..color = const Color(0xFFE3F1E9));
+        _text(
+          c,
+          '${tr('দেওয়া বাকি', 'Still to pay')}$when: ${formatMoney(d.unpaidAtEnd(LoanSide.taken), withSymbol: true)}'
+          '     ${tr('পাওয়া বাকি', 'Still to receive')}$when: ${formatMoney(d.unpaidAtEnd(LoanSide.given), withSymbol: true)}',
+          margin + 8,
+          y + 6,
+          contentW - 16,
+          9,
+          _deep,
+          w: FontWeight.w800,
+        );
+      }),
+    );
   }
 
   _Item _sectionTitle(String s) => _Item(26, (c, y) {

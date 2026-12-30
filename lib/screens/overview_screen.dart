@@ -51,17 +51,17 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
           ]
         : slices;
     final (centerLabel, centerAmount) = switch (mode) {
-      ChartMode.all => (tr('ব্যালেন্স', 'Balance'), credit - debit),
+      ChartMode.all => (tr('ব্যালেন্স', 'Balance'), state.balance),
       ChartMode.debit => (tr('মোট খরচ', 'Total expense'), debit),
       ChartMode.credit => (tr('মোট আয়', 'Total income'), credit),
     };
     final expenses = slices.where((s) => s.type == TxType.debit).toList();
     final incomes = slices.where((s) => s.type == TxType.credit).toList();
-    final firstRun = state.loaded && state.allTransactions.isEmpty;
+    final firstRun = state.loaded && state.allTransactions.isEmpty && state.loans.isEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
       children: [
-        BalanceHero(credit: credit, debit: debit, count: state.visible.length),
+        BalanceHero(credit: credit, debit: debit, loans: state.loanBalance, count: state.visible.length),
         const SizedBox(height: 16),
         if (firstRun)
           const FirstRunCard()
@@ -198,14 +198,17 @@ class FirstRunCard extends StatelessWidget {
 
 /// The big green balance card: balance, income, expense, and the two add buttons.
 class BalanceHero extends StatelessWidget {
-  const BalanceHero({super.key, required this.credit, required this.debit, required this.count});
+  const BalanceHero({super.key, required this.credit, required this.debit, required this.count, this.loans = 0});
   final int credit;
   final int debit;
+
+  /// The loans' part of the balance (neither income nor expense)
+  final int loans;
   final int count;
 
   @override
   Widget build(BuildContext context) {
-    final balance = credit - debit;
+    final balance = credit - debit + loans;
     // Small phones (under 700 points tall) get a shorter card, so the chart is still in view.
     final compact = MediaQuery.sizeOf(context).height < 700;
     return Container(
@@ -277,6 +280,24 @@ class BalanceHero extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // Why the balance is not simply income minus expense
+                  if (loans != 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        tr(
+                          'দেনা-পাওনা সহ ${formatMoney(loans, withSymbol: true, showPlus: true)}',
+                          'With loans ${formatMoney(loans, withSymbol: true, showPlus: true)}',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   SizedBox(height: compact ? 10 : 16),
                   Row(
                     children: [

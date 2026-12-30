@@ -13,13 +13,19 @@ import 'backup_service.dart';
 Future<bool> confirmAndImport(BuildContext context, String name, ImportBundle bundle, {int ignoredLines = 0}) async {
   final state = AppScope.read(context);
   final svc = BackupService(state);
-  if (bundle.rows.isEmpty) {
+  if (bundle.isEmpty) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(tr('ফাইলে কোনো লেনদেন পাওয়া যায়নি', 'No transactions found in the file'))));
     return false;
   }
-  final mode = await _preview(context, name, bundle, svc.countDuplicates(bundle), svc.countNewCategories(bundle));
+  final mode = await _preview(
+    context,
+    name,
+    bundle,
+    svc.countDuplicates(bundle) + svc.countDuplicateLoans(bundle),
+    svc.countNewCategories(bundle),
+  );
   if (mode == null || !context.mounted) return false;
 
   ImportResult r;
@@ -42,10 +48,13 @@ Future<bool> confirmAndImport(BuildContext context, String name, ImportBundle bu
       title: Text(tr('ইমপোর্ট শেষ', 'Import finished')),
       content: Text(
         tr('${nd(r.added)}টি লেনদেন যোগ হয়েছে।', '${r.added} transactions added.') +
-            (r.skipped > 0
+            (r.addedLoans > 0
+                ? tr('\n${nd(r.addedLoans)}টি ধার যোগ হয়েছে।', '\n${loanCount(r.addedLoans)} added.')
+                : '') +
+            (r.skipped + r.skippedLoans > 0
                 ? tr(
-                    '\n${nd(r.skipped)}টি আগে থেকেই ছিল, বাদ দেওয়া হয়েছে।',
-                    '\n${r.skipped} already existed and were skipped.',
+                    '\n${nd(r.skipped + r.skippedLoans)}টি আগে থেকেই ছিল, বাদ দেওয়া হয়েছে।',
+                    '\n${r.skipped + r.skippedLoans} already existed and were skipped.',
                   )
                 : '') +
             (r.newCategories > 0
@@ -56,13 +65,13 @@ Future<bool> confirmAndImport(BuildContext context, String name, ImportBundle bu
                 : ''),
       ),
       actions: [
-        if (r.added > 0)
+        if (r.added + r.addedLoans > 0)
           TextButton(
             onPressed: () async {
               Navigator.pop(ctx);
               final n = await svc.undoImport(r.source);
               messenger.showSnackBar(
-                SnackBar(content: Text(tr('${nd(n)}টি লেনদেন ফেরত নেওয়া হয়েছে', '$n transactions removed'))),
+                SnackBar(content: Text(tr('${nd(n)}টি এন্ট্রি ফেরত নেওয়া হয়েছে', '$n entries removed'))),
               );
             },
             child: Text(tr('এই ইমপোর্ট ফেরত নিন', 'Undo this import')),
@@ -75,6 +84,7 @@ Future<bool> confirmAndImport(BuildContext context, String name, ImportBundle bu
 }
 
 Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, int dups, int newCats) {
+  final state = AppScope.read(context);
   final range = b.firstDate == null ? '' : '${fmtDate(b.firstDate!)} – ${fmtDate(b.lastDate!)}';
   return showDialog<ImportMode>(
     context: context,
@@ -88,12 +98,13 @@ Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, 
             Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             _kv(tr('লেনদেন', 'Transactions'), nd(b.rows.length)),
+            if (b.loans?.isNotEmpty ?? false) _kv(tr('ধার', 'Loans'), nd(b.loans!.length)),
             _kv(tr('তারিখ', 'Dates'), range),
             _kv(tr('মোট আয়', 'Total income'), formatMoney(b.totalCredit, withSymbol: true)),
             _kv(tr('মোট খরচ', 'Total expense'), formatMoney(b.totalDebit, withSymbol: true)),
             _kv(
               tr('ব্যালেন্স', 'Balance'),
-              formatMoney(b.totalCredit - b.totalDebit, withSymbol: true, showPlus: true),
+              formatMoney(b.totalCredit - b.totalDebit + b.loanBalance, withSymbol: true, showPlus: true),
             ),
             _kv(tr('নতুন ক্যাটাগরি', 'New categories'), nd(newCats)),
             if (dups > 0)
@@ -132,9 +143,26 @@ Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, 
                 title: Text(tr('সব বদলে দেবেন?', 'Replace everything?')),
                 content: Text(
                   tr(
-                    'ফোনের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। (নিরাপত্তার জন্য অ্যাপের ভেতরে একটা কপি রাখা হবে।)',
-                    'All current transactions and categories on this phone will be deleted. (A safety copy is kept inside the app.)',
-                  ),
+                        'ফোনের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। (নিরাপত্তার জন্য অ্যাপের ভেতরে একটা কপি রাখা হবে।)',
+                        'All current transactions and categories on this phone will be deleted. (A safety copy is kept inside the app.)',
+                      ) +
+                      // Only a backup that carries loans replaces them.
+                      (state.loans.isEmpty
+                          ? ''
+                          : b.loans?.isEmpty ?? false
+                          ? tr(
+                              '\n\nফাইলে কোনো ধার নেই, তাই Loans-এর ${nd(state.loans.length)}টি ধারও মুছে যাবে।',
+                              '\n\nYour ${loanCount(state.loans.length)} will be deleted too: the file has none.',
+                            )
+                          : b.loans != null
+                          ? tr(
+                              '\n\nLoans-এর ${nd(state.loans.length)}টি ধারও ফাইলের ধার দিয়ে বদলে যাবে।',
+                              '\n\nYour ${loanCount(state.loans.length)} will be replaced by the loans in the file too.',
+                            )
+                          : tr(
+                              '\n\nএই ফাইলে ধারের হিসাব রাখা হয় না, তাই আপনার ধারগুলো যেমন আছে তেমনই থাকবে।',
+                              '\n\nThis file does not carry loans, so your loans stay as they are.',
+                            )),
                 ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(c2, false), child: Text(tr('না', 'No'))),

@@ -1,4 +1,4 @@
-/// The app's core data: transactions (Txn) and categories (TxCategory).
+/// The app's core data: transactions (Txn), categories (TxCategory) and loans (Loan).
 /// Each row of the old Bookkeeper PDF (date, Type, Note, Amount)
 /// maps straight onto one Txn: Type = category, negative = expense.
 library;
@@ -156,6 +156,116 @@ class Txn {
     dateTime: DateTime.fromMillisecondsSinceEpoch(m['date_time'] as int),
     categoryId: m['category_id'] as int,
     note: (m['note'] as String?) ?? '',
+    source: (m['source'] as String?) ?? 'manual',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
+  );
+}
+
+/// Which way the money of a loan went: "Taken" = I borrowed it, "Given" = I lent it.
+enum LoanSide {
+  taken,
+  given;
+
+  String get label => this == LoanSide.taken ? tr('নিয়েছি', 'Taken') : tr('দিয়েছি', 'Given');
+  int get dbValue => this == LoanSide.taken ? 0 : 1;
+  static LoanSide fromDb(int v) => v == 1 ? LoanSide.given : LoanSide.taken;
+}
+
+/// Money borrowed or lent. It is not income or expense, but it changes the balance twice:
+/// on [date], and back again on [paidAt]. A loan that is paid back stays in the list.
+class Loan {
+  const Loan({
+    this.id,
+    required this.side,
+    required this.name,
+    required this.amount,
+    required this.date,
+    this.note = '',
+    this.paidAt,
+    this.source = 'manual',
+    required this.createdAt,
+    this.uid,
+  });
+
+  final int? id;
+
+  /// The same loan on every device, for Google Drive sync and backups.
+  final String? uid;
+  final LoanSide side;
+
+  /// Who the money came from or went to
+  final String name;
+
+  /// Always positive, in paisa
+  final int amount;
+
+  /// The day it was taken or given
+  final DateTime date;
+  final String note;
+
+  /// The day it was paid back. null = not paid yet
+  final DateTime? paidAt;
+
+  /// 'manual' = typed in, 'import:<time>' = came from that backup file
+  final String source;
+  final DateTime createdAt;
+
+  bool get paid => paidAt != null;
+
+  /// What the loan did to the balance on [date]: money taken adds, money given takes away.
+  /// Paying it back does the opposite.
+  int get signedAmount => side == LoanSide.taken ? amount : -amount;
+
+  /// Its part of the balance over a period: [inPeriod] says whether a day belongs to it.
+  int balanceIn(bool Function(DateTime) inPeriod) =>
+      (inPeriod(date) ? signedAmount : 0) - (paidAt != null && inPeriod(paidAt!) ? signedAmount : 0);
+
+  Loan copyWith({
+    int? id,
+    LoanSide? side,
+    String? name,
+    int? amount,
+    DateTime? date,
+    String? note,
+    DateTime? paidAt,
+    bool unpaid = false,
+    String? source,
+    String? uid,
+  }) => Loan(
+    id: id ?? this.id,
+    uid: uid ?? this.uid,
+    side: side ?? this.side,
+    name: name ?? this.name,
+    amount: amount ?? this.amount,
+    date: date ?? this.date,
+    note: note ?? this.note,
+    paidAt: unpaid ? null : (paidAt ?? this.paidAt),
+    source: source ?? this.source,
+    createdAt: createdAt,
+  );
+
+  Map<String, Object?> toDb() => {
+    if (id != null) 'id': id,
+    'side': side.dbValue,
+    'name': name,
+    'amount': amount,
+    'date_time': date.millisecondsSinceEpoch,
+    'note': note,
+    'paid_at': paidAt?.millisecondsSinceEpoch,
+    'source': source,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    if (uid != null) 'uid': uid,
+  };
+
+  static Loan fromDb(Map<String, Object?> m) => Loan(
+    id: m['id'] as int,
+    uid: m['uid'] as String?,
+    side: LoanSide.fromDb(m['side'] as int),
+    name: m['name'] as String,
+    amount: m['amount'] as int,
+    date: DateTime.fromMillisecondsSinceEpoch(m['date_time'] as int),
+    note: (m['note'] as String?) ?? '',
+    paidAt: m['paid_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(m['paid_at'] as int),
     source: (m['source'] as String?) ?? 'manual',
     createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
   );

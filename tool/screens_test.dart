@@ -118,6 +118,27 @@ Future<AppState> _demoState() async {
   await add(TxType.debit, 'Fish', 900, 0, 8, 'rui');
   await add(TxType.debit, 'CNG', 250, 1, 9, '');
   await add(TxType.debit, 'Bus', 60, 3, 9, '');
+  // Loans
+  DateTime day(int ago) => DateTime(now.year, now.month, now.day - ago, 12);
+  for (final (side, name, taka, ago, paidAgo, note) in [
+    (LoanSide.taken, 'Karim', 5000, 18, null, 'For the laptop repair'),
+    (LoanSide.taken, 'Rafiq', 3000, 10, null, 'Return in January'),
+    (LoanSide.taken, 'Hasan', 2000, 57, 20, 'House rent'),
+    (LoanSide.given, 'Sohel', 2000, 12, null, 'For bus fare home'),
+    (LoanSide.given, 'Jamal', 1500, 86, 30, 'Books'),
+  ]) {
+    await state.addLoan(
+      Loan(
+        side: side,
+        name: name,
+        amount: taka * 100,
+        date: day(ago),
+        paidAt: paidAgo == null ? null : day(paidAgo),
+        note: note,
+        createdAt: now,
+      ),
+    );
+  }
   return state;
 }
 
@@ -306,12 +327,39 @@ void main() {
             rangeText: state.window.describe(),
             filterText: '',
             groupByCategory: group,
+            loans: state.loans,
           ),
         );
         final bytes = await r.build();
         File('tool/screens/report_${group ? 'by_category' : 'by_date'}.pdf').writeAsBytesSync(bytes);
       }
     });
+  });
+
+  testWidgets('loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester);
+    await _shot(tester, '23_overview_with_loans');
+    await tester.tap(find.text('Loans'));
+    await _shot(tester, '24_loans');
+    await tester.tap(find.byTooltip('Mark as paid').first);
+    await _shot(tester, '25_loan_mark_paid');
+    await tester.tap(find.text('No'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await _shot(tester, '26_loans_all');
+    await tester.tap(find.byTooltip('New loan'));
+    await _shot(tester, '27_new_loan');
+  });
+
+  testWidgets('loans dark bangla', (tester) async {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = true;
+    await boot(tester, mode: ThemeMode.dark);
+    await tester.tap(find.text('দেনা-পাওনা'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('সব'));
+    await _shot(tester, '28_loans_dark_bn');
   });
 
   testWidgets('app lock', (tester) async {
@@ -365,6 +413,14 @@ void main() {
     Lang.language = AppLanguage.en;
     await bootDesktop(tester);
     await _shot(tester, '30_windows_overview');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    await tester.tap(find.text('Loans'));
+    await _shot(tester, '36_windows_loans');
     debugDefaultTargetPlatformOverride = null;
   });
 

@@ -11,6 +11,8 @@ import '../filters/period_bar.dart';
 import '../backup/web_auth.dart';
 import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
+import '../loans/loan_sheet.dart';
+import '../loans/loans_screen.dart';
 import '../pc_access/pc_screen.dart';
 import '../platform/platform.dart';
 import '../report/report_screen.dart';
@@ -26,15 +28,18 @@ import '../widgets/undo_snack.dart';
 import 'overview_screen.dart';
 import 'transactions_screen.dart';
 
-/// Main screen: logo, name, filter and menu at the top, then the period; two tabs in the middle (swipe
-/// left/right to switch); a floating glass dock at the bottom (switch tabs, add a transaction).
+/// Main screen: logo, name, filter and menu at the top, then the period; three tabs in the middle (swipe
+/// left/right to switch); a floating glass dock at the bottom (switch tabs, add a transaction or a loan).
 ///
-/// On a wide window (the Windows app, a tablet) Overview and Transactions stand side by side
-/// instead, without the dock (the Overview card has the add buttons).
+/// On a wide window (the Windows app, a tablet) Overview stands beside Transactions or Loans
+/// (a switch above that column) instead, without the dock (the Overview card has the add buttons).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  /// From this width on, the two tabs are shown side by side.
+  /// The tabs, in order.
+  static const overviewTab = 0, transactionsTab = 1, loansTab = 2;
+
+  /// From this width on, Overview is shown beside the other two.
   static const wideFrom = 760.0;
 
   /// Below [wideFrom] the phone layout keeps this width at most (a half-screen window, a tablet),
@@ -49,7 +54,7 @@ class HomeScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final wide = MediaQuery.sizeOf(context).width >= wideFrom;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: _SelectionAndTabs(
         state: state,
         child: _Shortcuts(
@@ -67,8 +72,9 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       const _Header(),
                       if (!state.loaded) const LinearProgressIndicator(),
-                      const PeriodBar(),
-                      const FilterBanner(),
+                      // The Loans tab has its own All / Unpaid / Paid instead of the period.
+                      // (Side by side, the period still belongs to the Overview next to it.)
+                      wide ? const _PeriodAndFilter() : const _AwayFromLoans(upwards: true, child: _PeriodAndFilter()),
                       const InstallBanner(),
                       Expanded(
                         child: wide
@@ -80,11 +86,11 @@ class HomeScreen extends StatelessWidget {
                                   children: c.maxWidth * 6 / 11 > 760
                                       ? const [
                                           Expanded(child: OverviewScreen()),
-                                          SizedBox(width: 760, child: TransactionsScreen()),
+                                          SizedBox(width: 760, child: _SideColumn()),
                                         ]
                                       : const [
                                           Expanded(flex: 5, child: OverviewScreen()),
-                                          Expanded(flex: 6, child: TransactionsScreen()),
+                                          Expanded(flex: 6, child: _SideColumn()),
                                         ],
                                 ),
                               )
@@ -98,7 +104,9 @@ class HomeScreen extends StatelessWidget {
                                     PointerDeviceKind.stylus,
                                   },
                                 ),
-                                child: const TabBarView(children: [OverviewScreen(), TransactionsScreen()]),
+                                child: const TabBarView(
+                                  children: [OverviewScreen(), TransactionsScreen(), LoansScreen()],
+                                ),
                               ),
                       ),
                     ],
@@ -124,6 +132,80 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PeriodAndFilter extends StatelessWidget {
+  const _PeriodAndFilter();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Column(mainAxisSize: MainAxisSize.min, children: [PeriodBar(), FilterBanner()]);
+}
+
+/// Folds [child] away while the phone layout moves to the Loans tab (it follows the finger).
+class _AwayFromLoans extends StatelessWidget {
+  const _AwayFromLoans({required this.child, this.upwards = false});
+  final Widget child;
+
+  /// Folds up (a row of the page) instead of sideways (a button in the header).
+  final bool upwards;
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = DefaultTabController.of(context).animation!;
+    return AnimatedBuilder(
+      animation: tabs,
+      child: child,
+      builder: (context, child) {
+        final shown = (HomeScreen.loansTab - tabs.value).clamp(0.0, 1.0);
+        if (shown == 0) return const SizedBox.shrink();
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: upwards ? shown : 1,
+            widthFactor: upwards ? null : shown,
+            child: Opacity(opacity: shown, child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The right column of the side-by-side layout: Transactions or Loans.
+class _SideColumn extends StatelessWidget {
+  const _SideColumn();
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = DefaultTabController.of(context);
+    return ListenableBuilder(
+      listenable: tabs,
+      builder: (context, _) {
+        final loans = tabs.index == HomeScreen.loansTab;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: PillToggle<bool>(
+                values: const [false, true],
+                selected: loans,
+                label: (l) => l ? tr('দেনা-পাওনা', 'Loans') : tr('লেনদেন', 'Transactions'),
+                onChanged: (l) => tabs.animateTo(l ? HomeScreen.loansTab : HomeScreen.transactionsTab),
+              ),
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: loans ? 1 : 0,
+                sizing: StackFit.expand,
+                children: const [TransactionsScreen(), LoansScreen(addButton: true)],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -156,7 +238,7 @@ class _Shortcuts extends StatelessWidget {
 }
 
 /// Switching tabs closes the Undo bar and ends selecting.
-/// Back: first ends selecting, then goes from Transactions to Overview; only on
+/// Back: first ends selecting, then goes from Transactions or Loans to Overview; only on
 /// Overview does Back close the app.
 class _SelectionAndTabs extends StatefulWidget {
   const _SelectionAndTabs({required this.state, required this.child});
@@ -211,7 +293,7 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
   void _onTab() {
     if (_tabs!.indexIsChanging) return;
     appMessengerKey.currentState?.hideCurrentSnackBar();
-    if (_tabs!.index != 1) widget.state.clearSelection();
+    if (_tabs!.index != HomeScreen.transactionsTab) widget.state.clearSelection();
     if (_tabs!.index != _index) setState(() => _index = _tabs!.index);
   }
 
@@ -324,6 +406,16 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom;
+    final filterButton = Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: GlassIconButton(
+        icon: Icons.filter_alt_outlined,
+        tooltip: usesMouse ? tr('ফিল্টার (Ctrl+F)', 'Filter (Ctrl+F)') : tr('ফিল্টার', 'Filter'),
+        badge: state.filterActive,
+        onTap: () => showFilterSheet(context),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 10, 14, 4),
       child: Row(
@@ -349,15 +441,10 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          if (MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom) const _HeaderSearch(),
+          if (wide) const _HeaderSearch(),
           const _SyncBadge(),
-          GlassIconButton(
-            icon: Icons.filter_alt_outlined,
-            tooltip: usesMouse ? tr('ফিল্টার (Ctrl+F)', 'Filter (Ctrl+F)') : tr('ফিল্টার', 'Filter'),
-            badge: state.filterActive,
-            onTap: () => showFilterSheet(context),
-          ),
-          const SizedBox(width: 10),
+          // Not on the Loans tab, where the transaction filter changes nothing.
+          if (wide) filterButton else _AwayFromLoans(child: filterButton),
           Builder(
             builder: (btnContext) => GlassIconButton(
               icon: Icons.more_horiz_rounded,
@@ -514,7 +601,7 @@ class _SyncBadge extends StatelessWidget {
   }
 }
 
-/// The floating dock at the bottom: switch between the two tabs, and the + button.
+/// The floating dock at the bottom: switch between the three tabs, and the + button.
 class _Dock extends StatelessWidget {
   const _Dock();
 
@@ -523,6 +610,11 @@ class _Dock extends StatelessWidget {
     final ctrl = DefaultTabController.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
+    final items = [
+      (Icons.donut_large_rounded, tr('সারসংক্ষেপ', 'Overview')),
+      (Icons.receipt_long_rounded, tr('লেনদেন', 'Transactions')),
+      (Icons.swap_horiz_rounded, tr('দেনা-পাওনা', 'Loans')),
+    ];
     return SafeArea(
       top: false,
       child: Padding(
@@ -548,12 +640,12 @@ class _Dock extends StatelessWidget {
                   child: AnimatedBuilder(
                     animation: ctrl.animation!,
                     builder: (context, _) {
-                      final pos = ctrl.animation!.value; // 0..1
+                      final pos = ctrl.animation!.value; // 0..2
                       return SizedBox(
                         height: 50,
                         child: LayoutBuilder(
                           builder: (context, c) {
-                            final w = c.maxWidth / 2;
+                            final w = c.maxWidth / items.length;
                             return Stack(
                               children: [
                                 Positioned(
@@ -570,11 +662,11 @@ class _Dock extends StatelessWidget {
                                 ),
                                 Row(
                                   children: [
-                                    for (var i = 0; i < 2; i++)
+                                    for (var i = 0; i < items.length; i++)
                                       Expanded(
                                         child: _DockTab(
-                                          icon: i == 0 ? Icons.donut_large_rounded : Icons.receipt_long_rounded,
-                                          label: i == 0 ? tr('সারসংক্ষেপ', 'Overview') : tr('লেনদেন', 'Transactions'),
+                                          icon: items[i].$1,
+                                          label: items[i].$2,
                                           selected: (pos - i).abs() < 0.5,
                                           onTap: () => ctrl.animateTo(i),
                                           selectedColor: dark ? AppColors.ink : Colors.white,
@@ -595,8 +687,19 @@ class _Dock extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             // + opens a new expense straight away (the most common entry); the sheet's own
-            // Expense / Income switch is right at its top.
-            _AddButton(onTap: () => showEntrySheet(context, type: TxType.debit)),
+            // Expense / Income switch is right at its top. On the Loans tab it opens a new loan.
+            ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => ctrl.index == HomeScreen.loansTab
+                  ? _AddButton(
+                      tooltip: tr('নতুন ধার', 'New loan'),
+                      onTap: () => showLoanSheet(context, side: AppScope.read(context).loanSide.value),
+                    )
+                  : _AddButton(
+                      tooltip: tr('নতুন লেনদেন', 'New transaction'),
+                      onTap: () => showEntrySheet(context, type: TxType.debit),
+                    ),
+            ),
           ],
         ),
       ),
@@ -636,13 +739,12 @@ class _DockTab extends StatelessWidget {
           onTap: onTap,
           child: SizedBox.expand(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   // With a large phone font the icon steps aside, so the word fits.
-                  if (!bigText) ...[Icon(icon, size: 20, color: c), const SizedBox(width: 7)],
+                  if (!bigText) ...[Icon(icon, size: 21, color: c), const SizedBox(height: 2)],
                   Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -652,7 +754,8 @@ class _DockTab extends StatelessWidget {
                         style: TextStyle(
                           color: c,
                           fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                          fontSize: 14,
+                          fontSize: bigText ? 14 : 11.5,
+                          height: 1.25,
                         ),
                       ),
                     ),
@@ -668,13 +771,14 @@ class _DockTab extends StatelessWidget {
 }
 
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onTap});
+  const _AddButton({required this.tooltip, required this.onTap});
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: tr('নতুন লেনদেন', 'New transaction'),
+      message: tooltip,
       child: Container(
         width: 60,
         height: 60,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
+import 'package:halal_hisab/import_export/backup_service.dart';
 import 'package:halal_hisab/pc_access/pc_server.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:halal_hisab/theme/app_colors.dart';
@@ -360,6 +361,38 @@ void main() {
       token: token,
     );
     expect(status, 422);
+  });
+
+  test('the page gets the loans for its balance, and a backup with loans can be imported', () async {
+    final token = await pair();
+    final l = await state.addLoan(
+      Loan(
+        side: LoanSide.given,
+        name: 'Sohel',
+        amount: 200000,
+        date: DateTime(2026, 2, 1, 12),
+        paidAt: DateTime(2026, 3, 5, 12),
+        createdAt: DateTime(2026, 2, 1, 12),
+      ),
+    );
+    var (status, j) = await call('GET', '/api/data', token: token);
+    expect(j['loans'], [
+      {
+        'amount': -200000,
+        'time': DateTime(2026, 2, 1, 12).millisecondsSinceEpoch,
+        'paid': DateTime(2026, 3, 5, 12).millisecondsSinceEpoch,
+      },
+    ]);
+
+    final file = base64Encode(utf8.encode(BackupService(state).exportJson()));
+    await state.deleteLoan(l.id!);
+    (status, j) = await call('POST', '/api/import/read', body: {'name': 'b.json', 'data': file}, token: token);
+    expect((status, j['count'], j['loans']), (200, 0, 1));
+    (status, j) = await call('POST', '/api/import/apply', body: {'id': j['id']}, token: token);
+    expect((j['added'], j['addedLoans']), (0, 1));
+    expect(state.loans.single.name, 'Sohel');
+    (status, _) = await call('POST', '/api/undo', body: {'id': j['undo']}, token: token);
+    expect(state.loans, isEmpty);
   });
 
   test('report, backup and the AI prompt download from the PC', () async {

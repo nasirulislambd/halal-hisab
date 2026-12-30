@@ -58,6 +58,9 @@ String nd(Object value) {
 /// "১২টি লেনদেন" / "12 transactions"
 String txnCount(int n) => tr('${nd(n)}টি লেনদেন', n == 1 ? '1 transaction' : '$n transactions');
 
+/// "1 loan" / "3 loans"
+String loanCount(int n) => tr('${nd(n)}টি ধার', n == 1 ? '1 loan' : '$n loans');
+
 /// A computer with a mouse (the Windows app, or the web version opened on a computer):
 /// texts say "Click" there instead of "Tap".
 bool get usesMouse => switch (defaultTargetPlatform) {

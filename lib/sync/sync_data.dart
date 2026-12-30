@@ -1,7 +1,7 @@
 /// The data that Google Drive sync keeps in one file in Drive, and how two copies of it
 /// (this device's and the one in Drive) are combined.
 ///
-/// Every category and transaction is a record with a [uid] that is the same on every
+/// Every category, transaction and loan is a record with a [uid] that is the same on every
 /// device and an `upd` time (when it was last changed). A deleted record stays as a
 /// tombstone (`del`), so the other device deletes it too.
 ///
@@ -180,6 +180,91 @@ class SyncTxn {
   }
 }
 
+class SyncLoan {
+  SyncLoan({
+    required this.uid,
+    required this.side,
+    required this.name,
+    required this.amount,
+    required this.date,
+    this.note = '',
+    this.paid,
+    this.source = 'manual',
+    required this.created,
+    required this.upd,
+    this.del = false,
+  });
+
+  SyncLoan.deleted(this.uid, this.upd)
+    : side = 0,
+      name = '',
+      amount = 0,
+      date = 0,
+      note = '',
+      paid = null,
+      source = '',
+      created = 0,
+      del = true;
+
+  final String uid;
+
+  /// 0 = taken, 1 = given (same as the database)
+  final int side;
+  final String name;
+
+  /// paisa, always positive
+  final int amount;
+
+  /// milliseconds since 1970
+  final int date;
+  final String note;
+
+  /// When it was paid back (null = not yet)
+  final int? paid;
+  final String source;
+  final int created;
+  final int upd;
+  final bool del;
+
+  Map<String, Object?> toJson() => del
+      ? {'uid': uid, 'upd': upd, 'del': true}
+      : {
+          'uid': uid,
+          'side': side,
+          'name': name,
+          'amount': amount,
+          'date': date,
+          if (note.isNotEmpty) 'note': note,
+          if (paid != null) 'paid': paid,
+          if (source != 'manual') 'source': source,
+          'created': created,
+          'upd': upd,
+        };
+
+  static SyncLoan? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final uid = j['uid'], upd = j['upd'];
+    if (uid is! String || uid.isEmpty || uid.length > 64 || upd is! int) return null;
+    if (j['del'] == true) return SyncLoan.deleted(uid, upd);
+    final side = j['side'], name = j['name'], amount = j['amount'], date = j['date'], created = j['created'];
+    if (side is! int || name is! String || amount is! int || date is! int) return null;
+    if (amount < 0 || (side != 0 && side != 1)) return null;
+    final note = j['note'] is String ? j['note'] as String : '';
+    return SyncLoan(
+      uid: uid,
+      side: side,
+      name: name.length > 200 ? name.substring(0, 200) : name,
+      amount: amount,
+      date: date,
+      note: note.length > 2000 ? note.substring(0, 2000) : note,
+      paid: j['paid'] is int ? j['paid'] as int : null,
+      source: j['source'] is String ? j['source'] as String : 'manual',
+      created: created is int ? created : date,
+      upd: upd,
+    );
+  }
+}
+
 class SyncFormatException implements Exception {
   SyncFormatException(this.message, {this.tooNew = false});
   final String message;
@@ -191,32 +276,46 @@ class SyncFormatException implements Exception {
 }
 
 class SyncSnapshot {
-  SyncSnapshot({Map<String, SyncCat>? cats, Map<String, SyncTxn>? txns}) : cats = cats ?? {}, txns = txns ?? {};
+  SyncSnapshot({Map<String, SyncCat>? cats, Map<String, SyncTxn>? txns, Map<String, SyncLoan>? loans})
+    : cats = cats ?? {},
+      txns = txns ?? {},
+      loans = loans ?? {};
 
   final Map<String, SyncCat> cats;
   final Map<String, SyncTxn> txns;
+  final Map<String, SyncLoan> loans;
 
   static const format = 'halal-hisab-sync';
-  static const version = 1;
+
+  /// The newest file this app can read. 2 = has loans.
+  static const version = 2;
+
+  /// A file is marked 2 only once there is a loan in it. An app from before loans would
+  /// read the file, leave the loans out and write it back without them, so it has to stop
+  /// and ask for an update instead. Without loans nothing changes for it.
+  int get _fileVersion => loans.isEmpty ? 1 : 2;
 
   /// Used if a transaction points to a category that exists nowhere (should never happen).
   static const uncategorizedUid = 'uncategorized';
 
   int get liveTxnCount => txns.values.where((t) => !t.del).length;
   int get liveCatCount => cats.values.where((c) => !c.del).length;
-  bool get isEmpty => liveTxnCount == 0 && liveCatCount == 0;
+  int get liveLoanCount => loans.values.where((l) => !l.del).length;
+  bool get isEmpty => liveTxnCount == 0 && liveCatCount == 0 && liveLoanCount == 0;
 
   /// The same data always gives the same text (records sorted by uid), so two copies
   /// can be compared and hashed.
   String encode({String? by}) {
     final c = cats.keys.toList()..sort();
     final t = txns.keys.toList()..sort();
+    final l = loans.keys.toList()..sort();
     return jsonEncode({
       'format': format,
-      'version': version,
+      'version': _fileVersion,
       'by': ?by,
       'categories': [for (final k in c) cats[k]!.toJson()],
       'transactions': [for (final k in t) txns[k]!.toJson()],
+      if (l.isNotEmpty) 'loans': [for (final k in l) loans[k]!.toJson()],
     });
   }
 
@@ -244,6 +343,10 @@ class SyncSnapshot {
       final t = SyncTxn.fromJson(x);
       if (t != null) s.txns[t.uid] = t;
     }
+    for (final x in (j['loans'] as List?) ?? const []) {
+      final l = SyncLoan.fromJson(x);
+      if (l != null) s.loans[l.uid] = l;
+    }
     return s;
   }
 
@@ -267,6 +370,9 @@ class SyncSnapshot {
     }
     for (final k in {...a.txns.keys, ...b.txns.keys}) {
       out.txns[k] = pick<SyncTxn>(a.txns[k], b.txns[k], (t) => t.upd, (t) => t.del, (t) => t.toJson());
+    }
+    for (final k in {...a.loans.keys, ...b.loans.keys}) {
+      out.loans[k] = pick<SyncLoan>(a.loans[k], b.loans[k], (l) => l.upd, (l) => l.del, (l) => l.toJson());
     }
     return out;
   }

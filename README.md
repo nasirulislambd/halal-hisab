@@ -101,6 +101,12 @@ deleted on one appears on the other, within about a minute while both are online
   made a sub-category of another (its transactions go with it), a sub-category can become a
   main category again, and any category can be merged into another. The chart and the
   filter count a main category together with its sub-categories.
+* **Loans** tab: money taken and given, each with a name, date and note. Tick a loan when it is
+  paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
+  they were taken or given and the other way round on the day they were paid, and never as income
+  or expense. They are part of sync, the JSON backup and the PDF / Excel report (not the CSV).
+  Once there is a loan, every synced device needs a version with loans; an older one asks for an
+  update instead of syncing.
 * The most used categories come first when adding an entry (recent use counts more).
 * Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
   (date, type, category, note text) with an on/off switch.
@@ -153,6 +159,8 @@ The page has the same features and look as the app, laid out for a big screen:
   backup file, or pasted CSV text, after a preview, with **Undo this import**; the AI master
   prompt with a copy button.
 * **⋯ → Settings**: language, Bangla digits and theme for that computer.
+
+The balance on the page includes loans; adding or ticking a loan is done in the app itself.
 
 Every change is saved straight into the phone's database; changes made on the phone appear
 on the page within a few seconds. Replacing all data with a file is only possible on the phone.

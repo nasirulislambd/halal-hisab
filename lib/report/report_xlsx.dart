@@ -10,7 +10,8 @@ import 'report_renderer.dart';
 ///
 /// Sheet 1 "Transactions" is a plain table (one header row, one row per
 /// transaction) so the same file can be imported back into Halal Hisab or
-/// opened in Excel / Google Sheets. Sheet 2 "Summary" has the totals.
+/// opened in Excel / Google Sheets. Sheet 2 "Summary" has the totals. Sheet 3 "Loans" is
+/// there only when the period has loans.
 /// Column names stay in English on purpose: the importer recognises them.
 Uint8List buildReportXlsx(ReportData d) {
   final list = [...d.txns];
@@ -52,15 +53,28 @@ Uint8List buildReportXlsx(ReportData d) {
   }
   final cats = byCat.entries.toList()..sort((a, b) => (b.value.$1 + b.value.$2).compareTo(a.value.$1 + a.value.$2));
 
-  final sum = XlsxSheet(tr('সারাংশ', 'Summary'), columnWidths: const [24, 14, 14, 14, 12])
+  final sum = XlsxSheet(tr('সারাংশ', 'Summary'), columnWidths: const [28, 14, 14, 14, 12])
     ..add([XlsxCell.bold(tr('হালাল হিসাব রিপোর্ট', 'Halal Hisab report'))])
     ..add([XlsxCell.text(tr('সময়', 'Period')), XlsxCell.text(d.rangeText)]);
   if (d.filterText.isNotEmpty) sum.add([XlsxCell.text(tr('ফিল্টার', 'Filter')), XlsxCell.text(d.filterText)]);
   sum
     ..add([XlsxCell.text(tr('লেনদেন', 'Transactions')), XlsxCell.number(list.length)])
     ..add([XlsxCell.text(tr('মোট আয়', 'Total income')), XlsxCell.money(d.credit / 100)])
-    ..add([XlsxCell.text(tr('মোট খরচ', 'Total expense')), XlsxCell.money(d.debit / 100)])
-    ..add([XlsxCell.text(tr('ব্যালেন্স', 'Balance')), XlsxCell.money((d.credit - d.debit) / 100)])
+    ..add([XlsxCell.text(tr('মোট খরচ', 'Total expense')), XlsxCell.money(d.debit / 100)]);
+  if (d.loans.isNotEmpty) sum.add([XlsxCell.text(tr('দেনা-পাওনা', 'Loans')), XlsxCell.money(d.loanBalance / 100)]);
+  sum.add([XlsxCell.text(tr('ব্যালেন্স', 'Balance')), XlsxCell.money(d.balance / 100)]);
+  if (d.loans.isNotEmpty) {
+    sum
+      ..add([
+        XlsxCell.text(tr('দেওয়া বাকি (সময়ের শেষে)', 'Still to pay (end of period)')),
+        XlsxCell.money(d.unpaidAtEnd(LoanSide.taken) / 100),
+      ])
+      ..add([
+        XlsxCell.text(tr('পাওয়া বাকি (সময়ের শেষে)', 'Still to receive (end of period)')),
+        XlsxCell.money(d.unpaidAtEnd(LoanSide.given) / 100),
+      ]);
+  }
+  sum
     ..add(const [])
     ..add([
       XlsxCell.bold(tr('ক্যাটাগরি', 'Category')),
@@ -79,5 +93,27 @@ Uint8List buildReportXlsx(ReportData d) {
       XlsxCell.number(n),
     ]);
   }
-  return XlsxWriter.build([tx, sum]);
+  if (d.loans.isEmpty) return XlsxWriter.build([tx, sum]);
+
+  final loans = XlsxSheet('Loans', columnWidths: const [12, 9, 24, 40, 14, 12])
+    ..add(const [
+      XlsxCell.bold('Date'),
+      XlsxCell.bold('Side'),
+      XlsxCell.bold('Name'),
+      XlsxCell.bold('Note'),
+      XlsxCell.bold('Amount'),
+      XlsxCell.bold('Paid on'),
+    ]);
+  for (final l in d.loans) {
+    final paid = d.paidBy(l);
+    loans.add([
+      XlsxCell.date(l.date),
+      XlsxCell.text(l.side.name), // taken / given
+      XlsxCell.text(l.name),
+      XlsxCell.text(l.note),
+      XlsxCell.money(l.amount / 100),
+      paid == null ? const XlsxCell.text('') : XlsxCell.date(paid),
+    ]);
+  }
+  return XlsxWriter.build([tx, sum, loans]);
 }

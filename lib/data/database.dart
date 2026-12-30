@@ -11,7 +11,7 @@ import 'models.dart';
 /// SQLite database inside the phone or computer (halal_hisab.db). No internet needed.
 /// To change tables, raise [_version] and write the migration in [_onUpgrade].
 ///
-/// For Google Drive sync every category and transaction has a [uid] (the same on every
+/// For Google Drive sync every category, transaction and loan has a [uid] (the same on every
 /// device) and an `updated_at` time, and every delete leaves a small "tombstone" row, so
 /// the other device learns about the delete too. All writes go through this class, which
 /// keeps those up to date.
@@ -19,7 +19,7 @@ class AppDatabase {
   AppDatabase._(this.db);
   final Database db;
 
-  static const _version = 5;
+  static const _version = 6;
 
   /// Goes up with every change made on this device (not with changes that came from sync).
   int revision = 0;
@@ -34,7 +34,7 @@ class AppDatabase {
 
   static final _rnd = Random.secure();
 
-  /// A new random id (128 bits, hex) for a category or transaction.
+  /// A new random id (128 bits, hex) for a category, transaction or loan.
   static String newUid() {
     final b = StringBuffer();
     for (var i = 0; i < 16; i++) {
@@ -84,6 +84,7 @@ class AppDatabase {
     await db.execute('CREATE INDEX idx_tx_cat ON transactions(category_id)');
     await db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)');
     await _createSyncParts(db);
+    await _createLoans(db);
 
     // No starting categories: everyone creates their own (or they come from an import).
   }
@@ -132,12 +133,35 @@ class AppDatabase {
       await db.execute('UPDATE transactions SET updated_at = created_at');
       await _createSyncParts(db);
     }
+    if (oldV < 6) {
+      // Loans: a new, empty table. Transactions and categories stay exactly as they are.
+      await _createLoans(db);
+    }
+  }
+
+  static Future<void> _createLoans(Database db) async {
+    // side: 0 = taken, 1 = given. paid_at: null = not paid back yet.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS loans(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        side INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        date_time INTEGER NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        paid_at INTEGER,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at INTEGER NOT NULL,
+        uid TEXT,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      )''');
+    await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_uid ON loans(uid)');
   }
 
   static Future<void> _createSyncParts(Database db) async {
     await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_cat_uid ON categories(uid)');
     await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_uid ON transactions(uid)');
-    // kind: 'cat' or 'txn'. merged_into: the category it was merged into (uid).
+    // kind: 'cat', 'txn' or 'loan'. merged_into: the category it was merged into (uid).
     // data: a deleted category's last name / colour / parent, so it can come back
     // if the other device still uses it.
     await db.execute('''
@@ -327,27 +351,83 @@ class AppDatabase {
     return n;
   }
 
-  /// Deletes every transaction and category (before "Replace all data"). With sync on, the
-  /// other device deletes them too.
-  Future<void> deleteAll() async {
+  // ---------- loans ----------
+  Future<List<Loan>> loans() async =>
+      (await db.query('loans', orderBy: 'date_time DESC, id DESC')).map(Loan.fromDb).toList();
+
+  /// Saves new loans (one typed in, a restored backup, or "Undo" after a delete, which keeps
+  /// the old id and uid). Returns them with their ids and uids.
+  Future<List<Loan>> insertLoans(List<Loan> list) async {
+    final saved = <Loan>[];
+    await db.transaction((x) async {
+      final now = _now();
+      for (final l in list) {
+        final w = l.uid == null ? l.copyWith(uid: newUid()) : l;
+        await x.delete('tombstones', where: 'uid = ?', whereArgs: [w.uid]);
+        saved.add(w.copyWith(id: await x.insert('loans', {...w.toDb(), 'updated_at': now})));
+      }
+    });
+    _touched();
+    return saved;
+  }
+
+  Future<void> updateLoan(Loan l) async {
+    await db.update(
+      'loans',
+      {...l.toDb()..remove('uid'), 'updated_at': _now()},
+      where: 'id = ?',
+      whereArgs: [l.id],
+    );
+    _touched();
+  }
+
+  Future<void> deleteLoan(int id) async {
+    await db.transaction((t) async {
+      await _buryLoans(t, 'id = ?', [id]);
+      await t.delete('loans', where: 'id = ?', whereArgs: [id]);
+    });
+    _touched();
+  }
+
+  Future<int> deleteLoansBySource(String source) async {
+    final n = await db.transaction((t) async {
+      await _buryLoans(t, 'source = ?', [source]);
+      return t.delete('loans', where: 'source = ?', whereArgs: [source]);
+    });
+    if (n > 0) _touched();
+    return n;
+  }
+
+  /// Deletes every transaction and category (before "Replace all data"), and with [loans]
+  /// every loan. With sync on, the other device deletes them too.
+  Future<void> deleteAll({bool loans = true}) async {
     await db.transaction((t) async {
       await _buryTxns(t, '1 = 1', const []);
       await _buryCategories(t, '1 = 1', const []);
       await t.delete('transactions');
       await t.delete('categories');
+      if (loans) {
+        await _buryLoans(t, '1 = 1', const []);
+        await t.delete('loans');
+      }
     });
     _touched();
   }
 
   // ---------- tombstones ----------
-  Future<void> _buryTxns(Transaction t, String where, List<Object?> args) async {
+  Future<void> _buryTxns(Transaction t, String where, List<Object?> args) =>
+      _bury(t, 'transactions', 'txn', where, args);
+
+  Future<void> _buryLoans(Transaction t, String where, List<Object?> args) => _bury(t, 'loans', 'loan', where, args);
+
+  Future<void> _bury(Transaction t, String table, String kind, String where, List<Object?> args) async {
     final now = _now();
-    final rows = await t.query('transactions', columns: ['uid'], where: '$where AND uid IS NOT NULL', whereArgs: args);
+    final rows = await t.query(table, columns: ['uid'], where: '$where AND uid IS NOT NULL', whereArgs: args);
     final batch = t.batch();
     for (final r in rows) {
       batch.insert('tombstones', {
         'uid': r['uid'],
-        'kind': 'txn',
+        'kind': kind,
         'deleted_at': now,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
@@ -418,6 +498,22 @@ class AppDatabase {
         upd: r['updated_at'] as int? ?? 0,
       );
     }
+    for (final r in await db.query('loans')) {
+      final uid = r['uid'] as String?;
+      if (uid == null) continue;
+      snap.loans[uid] = SyncLoan(
+        uid: uid,
+        side: r['side'] as int,
+        name: r['name'] as String,
+        amount: r['amount'] as int,
+        date: r['date_time'] as int,
+        note: (r['note'] as String?) ?? '',
+        paid: r['paid_at'] as int?,
+        source: (r['source'] as String?) ?? 'manual',
+        created: r['created_at'] as int,
+        upd: r['updated_at'] as int? ?? 0,
+      );
+    }
     for (final r in await db.query('tombstones')) {
       final uid = r['uid'] as String;
       final at = r['deleted_at'] as int;
@@ -437,6 +533,9 @@ class AppDatabase {
           del: true,
           into: r['merged_into'] as String?,
         );
+      } else if (r['kind'] == 'loan') {
+        if (snap.loans.containsKey(uid)) continue;
+        snap.loans[uid] = SyncLoan.deleted(uid, at);
       } else {
         if (snap.txns.containsKey(uid)) continue;
         snap.txns[uid] = SyncTxn.deleted(uid, at);
@@ -506,6 +605,30 @@ class AppDatabase {
         }
       }
       // Rows without a uid (cannot happen after the upgrade) are left alone.
+      final localLoans = {for (final r in await t.query('loans')) r['uid'] as String?: r};
+      for (final x in m.loans.values) {
+        final old = localLoans[x.uid];
+        if (x.del) {
+          if (old != null) batch.delete('loans', where: 'id = ?', whereArgs: [old['id']]);
+          continue;
+        }
+        final row = {
+          'side': x.side,
+          'name': x.name,
+          'amount': x.amount,
+          'date_time': x.date,
+          'note': x.note,
+          'paid_at': x.paid,
+          'source': x.source,
+          'created_at': x.created,
+          'updated_at': x.upd,
+        };
+        if (old == null) {
+          batch.insert('loans', {...row, 'uid': x.uid});
+        } else if (row.entries.any((e) => old[e.key] != e.value)) {
+          batch.update('loans', row, where: 'id = ?', whereArgs: [old['id']]);
+        }
+      }
       // 4. deleted categories (after their transactions moved away)
       for (final c in m.cats.values.where((c) => c.del)) {
         final old = localCats[c.uid];
@@ -525,6 +648,9 @@ class AppDatabase {
       for (final x in m.txns.values.where((x) => x.del)) {
         batch.insert('tombstones', {'uid': x.uid, 'kind': 'txn', 'deleted_at': x.upd});
       }
+      for (final x in m.loans.values.where((x) => x.del)) {
+        batch.insert('tombstones', {'uid': x.uid, 'kind': 'loan', 'deleted_at': x.upd});
+      }
       await batch.commit(noResult: true);
       return true;
     });
@@ -536,6 +662,7 @@ class AppDatabase {
     await db.transaction((t) async {
       await t.delete('transactions');
       await t.delete('categories');
+      await t.delete('loans');
       await t.delete('tombstones');
     });
     _touched();

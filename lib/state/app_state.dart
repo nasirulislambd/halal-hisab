@@ -49,6 +49,7 @@ class AppState extends ChangeNotifier {
   Map<int, TxCategory> _catById = {};
   Map<int, List<TxCategory>> _subs = {};
   List<Txn> _all = [];
+  List<Loan> _loans = [];
 
   // The app opens on "All time"; the chips change it.
   PeriodSelection _period = const PeriodSelection(PeriodKind.all);
@@ -76,6 +77,9 @@ class AppState extends ChangeNotifier {
   void clearSelection() {
     if (selection.value.isNotEmpty) selection.value = const {};
   }
+
+  /// Which side the Loans tab shows; the + button there opens the form on the same side.
+  final loanSide = ValueNotifier<LoanSide>(LoanSide.taken);
 
   // ---------------- settings ----------------
   ThemeMode _themeMode = ThemeMode.system;
@@ -131,6 +135,7 @@ class AppState extends ChangeNotifier {
     _categories = await db.categories();
     _sortCategories();
     _all = await db.transactions();
+    _loans = await db.loans();
     loaded = true;
     _changed();
   }
@@ -223,7 +228,14 @@ class AppState extends ChangeNotifier {
 
   int get totalCredit => visible.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
   int get totalDebit => visible.where((t) => t.type == TxType.debit).fold(0, (s, t) => s + t.amount);
-  int get balance => totalCredit - totalDebit;
+
+  /// Loans in the balance, for the period shown: a loan counts on the day it was taken or
+  /// given, and the other way round on the day it was paid back. It is never income or expense.
+  /// A filter on type, category or note shows only matching transactions, so no loans then.
+  int get loanBalance => loansInView ? _loans.fold(0, (s, l) => s + l.balanceIn(window.contains)) : 0;
+  bool get loansInView => !(filterActive && _filter.nonDateActive);
+
+  int get balance => totalCredit - totalDebit + loanBalance;
 
   /// Split by main category (a sub-category's money counts for its main category).
   /// Percentages are of the total of everything shown (like the old app).
@@ -429,6 +441,55 @@ class AppState extends ChangeNotifier {
     await db.moveTxns(m);
     _all = [for (final t in _all) m.containsKey(t.id) ? t.copyWith(categoryId: m[t.id]) : t];
     _changed();
+  }
+
+  // ---------------- loans ----------------
+  /// Every loan, the newest first.
+  List<Loan> get loans => _loans;
+
+  /// What is still to be paid back ([LoanSide.taken]) or to come back ([LoanSide.given]).
+  int unpaidTotal(LoanSide side) => _loans.where((l) => l.side == side && !l.paid).fold(0, (s, l) => s + l.amount);
+
+  void _sortLoans() {
+    _loans.sort((a, b) {
+      final c = b.date.compareTo(a.date);
+      return c != 0 ? c : (b.id ?? 0).compareTo(a.id ?? 0);
+    });
+  }
+
+  Future<Loan> addLoan(Loan l) async {
+    final saved = (await db.insertLoans([l])).single;
+    _loans.add(saved);
+    _sortLoans();
+    _changed();
+    return saved;
+  }
+
+  Future<void> updateLoan(Loan l) async {
+    await db.updateLoan(l);
+    final i = _loans.indexWhere((x) => x.id == l.id);
+    if (i >= 0) _loans[i] = l;
+    _sortLoans();
+    _changed();
+  }
+
+  /// The round tick: paid back on [paidAt], or not paid (null).
+  Future<void> setLoanPaid(Loan l, DateTime? paidAt) =>
+      updateLoan(paidAt == null ? l.copyWith(unpaid: true) : l.copyWith(paidAt: paidAt));
+
+  Future<Loan?> deleteLoan(int id) async {
+    final i = _loans.indexWhere((x) => x.id == id);
+    if (i < 0) return null;
+    final l = _loans.removeAt(i);
+    await db.deleteLoan(id);
+    _changed();
+    return l;
+  }
+
+  /// "Undo": puts a deleted loan back with the same id.
+  Future<void> restoreLoan(Loan l) async {
+    if (_loans.any((x) => x.id == l.id)) return;
+    await addLoan(l);
   }
 
   // ---------------- categories ----------------

@@ -272,6 +272,68 @@ void main() {
     expect(pc.categories, isEmpty);
   });
 
+  test('loans reach the other device: new, paid, edited, deleted and undone', () async {
+    String loans(AppState s) =>
+        ([for (final l in s.loans) '${l.side.name}:${l.name}:${l.amount}:${l.paidAt?.month ?? '-'}']..sort()).join(', ');
+    Loan loan(LoanSide side, String name, int amount) => Loan(
+      side: side,
+      name: name,
+      amount: amount,
+      date: DateTime(2026, 1, 10, 12),
+      createdAt: DateTime(2026, 1, 10, 12),
+    );
+    final phone = await device('phone');
+    final food = await phone.addCategory('Food');
+    await phone.addTxn(entry(food.id!, 500));
+    await DriveSync.of(phone).enable();
+    final pc = await device('pc');
+    await DriveSync.of(pc).enable();
+
+    final karim = await phone.addLoan(loan(LoanSide.taken, 'Karim', 5000));
+    await phone.addLoan(loan(LoanSide.given, 'Sohel', 2000));
+    expect(DriveSync.of(phone).dirty, isTrue);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).check();
+    expect(loans(pc), 'given:Sohel:2000:-, taken:Karim:5000:-');
+    expect(pc.balance, phone.balance);
+
+    // ticked on the computer, a third one added on the phone at the same time
+    await pc.setLoanPaid(pc.loans.firstWhere((l) => l.name == 'Karim'), DateTime(2026, 3, 5, 12));
+    await phone.addLoan(loan(LoanSide.taken, 'Rafiq', 300));
+    await DriveSync.of(pc).syncNow();
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(loans(phone), 'given:Sohel:2000:-, taken:Karim:5000:3, taken:Rafiq:300:-');
+    expect(loans(pc), loans(phone));
+    expect(pc.balance, phone.balance);
+
+    // the tick taken off again reaches the other side too (null must win over the old date)
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await phone.setLoanPaid(phone.loans.firstWhere((l) => l.name == 'Karim'), null);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(pc.loans.firstWhere((l) => l.name == 'Karim').paid, isFalse);
+
+    final gone = await phone.deleteLoan(karim.id!);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(pc.loans.map((l) => l.name), isNot(contains('Karim')));
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await phone.restoreLoan(gone!);
+    await DriveSync.of(phone).syncNow();
+    await DriveSync.of(pc).syncNow();
+    expect(loans(pc), loans(phone));
+    expect(pc.loans, hasLength(3));
+
+    // "Use Drive's data" on a third device with loans of its own
+    final tablet = await device('tablet');
+    await tablet.addLoan(loan(LoanSide.taken, 'Mine', 1));
+    expect((await DriveSync.of(tablet).enable()).$1, SyncOutcome.needsChoice);
+    await DriveSync.of(tablet).enable(choice: FirstSyncChoice.useDrive);
+    expect(loans(tablet), loans(phone));
+    expect(await DriveSync.of(phone).check(), SyncOutcome.unchanged);
+  });
+
   test('a database from before sync gets uids, and deletes leave tombstones', () async {
     final old = await databaseFactory.openDatabase(
       p.join(dir.path, 'halal_hisab.db'),

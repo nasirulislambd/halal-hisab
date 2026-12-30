@@ -46,8 +46,11 @@ class FilterCriteria {
   bool get categoriesActive => useCategories && categoryIds.isNotEmpty;
   bool get noteActive => useNote && note.trim().isNotEmpty;
 
+  /// Some part other than the date is on.
+  bool get nonDateActive => typeActive || categoriesActive || noteActive;
+
   /// The filter is "empty" when no part is on.
-  bool get isEmpty => !dateActive && !typeActive && !categoriesActive && !noteActive;
+  bool get isEmpty => !dateActive && !nonDateActive;
 
   DateWindow get dateWindow =>
       DateWindow(from == null ? null : dayStart(from!), to == null ? null : DateTime(to!.year, to!.month, to!.day + 1));
