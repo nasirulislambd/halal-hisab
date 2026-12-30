@@ -46,16 +46,24 @@ Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
   return true;
 }
 
-/// Sheet (slides up from the bottom) to add a new transaction or edit one.
-Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing}) async {
+/// The edit form was closed with "Add again": a new entry like this one, now.
+class _Again {
+  const _Again(this.like);
+  final Txn like;
+}
+
+/// Sheet (slides up from the bottom) to add a new transaction or edit one. [like]: a new one that
+/// starts with the type, amount, category and note of that entry.
+Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing, Txn? like}) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
   final tabs = DefaultTabController.maybeOf(context);
-  final saved = await showGuardedSheet<Txn>(
+  final saved = await showGuardedSheet<Object>(
     context,
-    child: EntrySheet(initialType: existing?.type ?? type, existing: existing),
+    child: EntrySheet(initialType: (existing ?? like)?.type ?? type, existing: existing, like: like),
   );
-  if (saved == null) return;
+  if (saved is _Again && context.mounted) return showEntrySheet(context, like: saved.like);
+  if (saved is! Txn) return;
   showSavedSnack(
     messenger: messenger,
     state: state,
@@ -66,9 +74,12 @@ Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, T
 }
 
 class EntrySheet extends StatefulWidget {
-  const EntrySheet({super.key, required this.initialType, this.existing});
+  const EntrySheet({super.key, required this.initialType, this.existing, this.like});
   final TxType initialType;
   final Txn? existing;
+
+  /// A new entry starts as a copy of this one, with the date of now.
+  final Txn? like;
 
   @override
   State<EntrySheet> createState() => _EntrySheetState();
@@ -77,7 +88,7 @@ class EntrySheet extends StatefulWidget {
 class _EntrySheetState extends State<EntrySheet> {
   late TxType type = widget.initialType;
   late final TextEditingController amountCtrl;
-  late final noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
+  late final noteCtrl = TextEditingController(text: (widget.existing ?? widget.like)?.note ?? '');
   late DateTime dateTime = widget.existing?.dateTime ?? DateTime.now();
   int? categoryId;
   String? error;
@@ -85,6 +96,9 @@ class _EntrySheetState extends State<EntrySheet> {
   /// Which box the error is about, so it is shown right under that box.
   _Err? errorAt;
   String? savedInfo;
+
+  /// What the boxes of a new entry held before anything was typed
+  late (String, String) _untouched;
   bool saving = false;
   final amountFocus = FocusNode();
 
@@ -93,9 +107,10 @@ class _EntrySheetState extends State<EntrySheet> {
   @override
   void initState() {
     super.initState();
-    final e = widget.existing;
+    final e = widget.existing ?? widget.like;
     amountCtrl = TextEditingController(text: e == null ? '' : plainMoney(e.amount).replaceAll('.00', ''));
     categoryId = e?.categoryId;
+    _untouched = (amountCtrl.text, noteCtrl.text);
     amountFocus.addListener(() {
       if (mounted) setState(() {});
     });
@@ -116,7 +131,7 @@ class _EntrySheetState extends State<EntrySheet> {
   bool get _dirty {
     if (saving) return false;
     final e = widget.existing;
-    if (e == null) return amountCtrl.text.trim().isNotEmpty || noteCtrl.text.trim().isNotEmpty;
+    if (e == null) return (amountCtrl.text, noteCtrl.text) != _untouched;
     return type != e.type ||
         evaluateAmount(amountCtrl.text) != e.amount ||
         noteCtrl.text.trim() != e.note.trim() ||
@@ -229,15 +244,31 @@ class _EntrySheetState extends State<EntrySheet> {
       Navigator.pop(context, t);
       return;
     }
-    // "Save and add another": date and type stay, amount and note are cleared.
+    // "Save and add another": date and type stay. The category goes too, or the next entry would
+    // easily land in the last one's.
     setState(() {
-      savedInfo = '✓ ${tr('সেভ হয়েছে', 'Saved')}: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
+      savedInfo = '${tr('সেভ হয়েছে', 'Saved')}: ${state.categoryName(categoryId!)} ${formatMoney(amount)}';
       amountCtrl.clear();
       noteCtrl.clear();
+      _untouched = ('', '');
+      categoryId = null;
       saving = false;
     });
     amountFocus.requestFocus();
   }
+
+  /// A new entry with what the form holds now; the one that was open stays as it was saved.
+  void _again() => Navigator.pop(
+    context,
+    _Again(
+      widget.existing!.copyWith(
+        type: type,
+        amount: evaluateAmount(amountCtrl.text) ?? widget.existing!.amount,
+        categoryId: categoryId,
+        note: noteCtrl.text.trim(),
+      ),
+    ),
+  );
 
   Future<void> _delete() async {
     final nav = Navigator.of(context);
@@ -475,9 +506,17 @@ class _EntrySheetState extends State<EntrySheet> {
               if (savedInfo != null && error == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    savedInfo!,
-                    style: TextStyle(color: AppColors.credit(context), fontWeight: FontWeight.w700),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_rounded, size: 18, color: AppColors.credit(context)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          savedInfo!,
+                          style: TextStyle(color: AppColors.credit(context), fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               const SizedBox(height: 18),
@@ -507,6 +546,14 @@ class _EntrySheetState extends State<EntrySheet> {
                   ),
                 ],
               ),
+              if (editing) ...[
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  onPressed: saving ? null : _again,
+                  icon: const Icon(Icons.replay_rounded, size: 19),
+                  label: Text(tr('আজকের তারিখে আবার যোগ করুন', 'Add again with today\'s date')),
+                ),
+              ],
             ],
           ),
         ),

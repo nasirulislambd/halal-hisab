@@ -253,6 +253,7 @@ class _LoanSheetState extends State<LoanSheet> {
   Widget build(BuildContext context) {
     final preview = hasOperator(amountCtrl.text) ? evaluateAmount(amountCtrl.text) : null;
     final errorStyle = TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w700);
+    final names = AppScope.of(context).loanNames(nameCtrl.text).take(6);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SheetGuard(
@@ -288,9 +289,7 @@ class _LoanSheetState extends State<LoanSheet> {
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.next,
                 inputFormatters: [LengthLimitingTextInputFormatter(100)],
-                onChanged: (_) {
-                  if (nameError != null) setState(() => nameError = null);
-                },
+                onChanged: (_) => setState(() => nameError = null),
                 decoration: InputDecoration(
                   labelText: tr('নাম', 'Name'),
                   hintText: side == LoanSide.taken
@@ -301,6 +300,30 @@ class _LoanSheetState extends State<LoanSheet> {
                   errorStyle: errorStyle,
                 ),
               ),
+              // Names of before, so one person is not written in two ways. Only in a new loan.
+              if (!editing && names.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final n in names)
+                        ActionChip(
+                          labelStyle: Theme.of(context).textTheme.labelLarge,
+                          label: Text(n, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          tooltip: n,
+                          onPressed: () {
+                            setState(() {
+                              nameCtrl.text = n;
+                              nameError = null;
+                            });
+                            amountFocus.requestFocus();
+                          },
+                        ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 12),
               TextField(
                 controller: amountCtrl,

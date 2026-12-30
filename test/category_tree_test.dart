@@ -87,7 +87,7 @@ void main() {
     expect(selectGroups(state, {rent.id!}, categoryGroups(state, 'rick')), {rent.id, rickshaw.id});
     expect(selectGroups(state, {transport.id!}, categoryGroups(state, 'rick')), {transport.id});
 
-    int count(Set<int> ids) => state.countWith(FilterCriteria(useCategories: true, categoryIds: ids));
+    int count(Set<int> ids) => state.countWith(FilterCriteria(categoryIds: ids));
     expect(count({transport.id!}), 5);
     expect(count({bus.id!}), 3);
   });
@@ -97,7 +97,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.runAsync(demo);
-    if (chosen != null) state.setFilter(FilterCriteria(useCategories: true, categoryIds: chosen()));
+    if (chosen != null) state.setFilter(FilterCriteria(categoryIds: chosen()));
     await tester.pumpWidget(
       AppScope(
         state: state,
@@ -144,13 +144,13 @@ void main() {
     expect(tile('Bus'), findsNothing);
     expect(box(tester, 'Transport'), isTrue);
 
-    await tapOn(tester, find.text('None'));
+    await tapOn(tester, find.byTooltip('Clear the selection'));
     expect(box(tester, 'Transport'), isFalse);
-    await tapOn(tester, find.text('Select all'));
-    for (final n in ['Transport', 'Food', 'Rent']) {
-      expect(box(tester, n), isTrue);
-    }
-    expect(find.text('Show 8 transactions'), findsOneWidget);
+    expect(find.text('Show all transactions'), findsOneWidget); // nothing chosen is everything
+    await tester.enterText(find.widgetWithText(TextField, 'Search categories'), 'o');
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Select all found'));
+    expect([box(tester, 'Transport'), box(tester, 'Food')], [true, true]);
   });
 
   testWidgets('filter: opening a category on a small phone scrolls its sub-categories into view', (tester) async {

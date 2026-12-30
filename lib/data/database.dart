@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -21,7 +22,8 @@ class AppDatabase {
 
   static const _version = 7;
 
-  /// Goes up with every change made on this device (not with changes that came from sync).
+  /// Goes up before and after every change made on this device (not with changes that came from
+  /// sync), so whoever reads the data and compares it knows that a write was on its way.
   int revision = 0;
 
   /// Called after every change made on this device (sync uses it to send changes soon).
@@ -30,6 +32,11 @@ class AppDatabase {
   void _touched() {
     revision++;
     onLocalChange?.call();
+  }
+
+  Future<T> _write<T>(Future<T> Function(Transaction t) job) {
+    revision++;
+    return db.transaction(job);
   }
 
   static final _rnd = Random.secure();
@@ -43,12 +50,34 @@ class AppDatabase {
     return b.toString();
   }
 
-  static int _now() => DateTime.now().millisecondsSinceEpoch;
+  static int _wall() => DateTime.now().millisecondsSinceEpoch;
+
+  /// The clock of this device. Only tests change it.
+  @visibleForTesting
+  int Function() clock = _wall;
+
+  /// The newest change time this device has seen, its own or another device's.
+  int _newest = 0;
+
+  /// The time of a change made now: always later than every change this device already knows.
+  /// Sync keeps the later change of an entry, and a device whose clock is behind would otherwise
+  /// lose what it does to an entry that came from another device.
+  int _now() => _newest = max(clock(), _newest + 1);
+
+  Future<void> _readNewest() async {
+    final r = await db.rawQuery(
+      'SELECT MAX(m) AS m FROM (SELECT MAX(updated_at) AS m FROM categories UNION ALL '
+      'SELECT MAX(updated_at) FROM transactions UNION ALL SELECT MAX(updated_at) FROM loans UNION ALL '
+      'SELECT MAX(deleted_at) FROM tombstones)',
+    );
+    _newest = (r.first['m'] as int?) ?? 0;
+  }
 
   static Future<AppDatabase> open({String fileName = 'halal_hisab.db'}) async {
     final dir = await getDatabasesPath();
     final db = await openDatabase(p.join(dir, fileName), version: _version, onCreate: _onCreate, onUpgrade: _onUpgrade);
     final app = AppDatabase._(db);
+    await app._readNewest();
     await app.purgeTrash();
     return app;
   }
@@ -224,7 +253,7 @@ class AppDatabase {
   /// Saves a new category; returns it with its id and uid.
   Future<TxCategory> insertCategory(TxCategory c) async {
     final saved = c.uid == null ? c.copyWith(uid: newUid()) : c;
-    final id = await db.transaction((t) async {
+    final id = await _write((t) async {
       await t.delete('tombstones', where: 'uid = ?', whereArgs: [saved.uid]);
       return t.insert('categories', {...saved.toDb(), 'updated_at': _now()});
     });
@@ -233,17 +262,19 @@ class AppDatabase {
   }
 
   Future<void> updateCategory(TxCategory c) async {
-    await db.update(
-      'categories',
-      {...c.toDb()..remove('uid'), 'updated_at': _now()},
-      where: 'id = ?',
-      whereArgs: [c.id],
+    await _write(
+      (t) => t.update(
+        'categories',
+        {...c.toDb()..remove('uid'), 'updated_at': _now()},
+        where: 'id = ?',
+        whereArgs: [c.id],
+      ),
     );
     _touched();
   }
 
   Future<void> deleteCategory(int id) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       await _buryCategories(t, 'id = ?', [id]);
       await t.delete('categories', where: 'id = ?', whereArgs: [id]);
     });
@@ -253,14 +284,11 @@ class AppDatabase {
   /// Moves every transaction of [fromId] into [intoId], then deletes [fromId].
   /// Sub-categories of [fromId] (if any) move under [subsInto].
   Future<void> mergeCategory(int fromId, int intoId, {int? subsInto}) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       final now = _now();
-      await t.update(
-        'transactions',
-        {'category_id': intoId, 'updated_at': now},
-        where: 'category_id = ?',
-        whereArgs: [fromId],
-      );
+      // The entries keep the time of their own last change: everywhere else they follow the merge
+      // through its tombstone, and an edit or a delete made meanwhile on another device stays.
+      await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
       if (subsInto != null) {
         await t.update(
           'categories',
@@ -276,10 +304,31 @@ class AppDatabase {
     _touched();
   }
 
+  /// "Undo" for a merge: [cats] (main ones first) come back with their old ids and uids, and the
+  /// transactions in [txnToCategory] go back into them.
+  Future<void> undoMerge(List<TxCategory> cats, Map<int, int> txnToCategory) async {
+    await _write((t) async {
+      final now = _now();
+      for (final c in cats) {
+        final row = {...c.toDb(), 'updated_at': now};
+        final n = await t.update('categories', {...row}..remove('uid'), where: 'id = ?', whereArgs: [c.id]);
+        if (n > 0) continue;
+        await _notDeleted(t, c.uid);
+        await t.insert('categories', {...row, 'id': c.id});
+      }
+      final batch = t.batch();
+      txnToCategory.forEach((txnId, catId) {
+        batch.update('transactions', {'category_id': catId, 'updated_at': now}, where: 'id = ?', whereArgs: [txnId]);
+      });
+      await batch.commit(noResult: true);
+    });
+    _touched();
+  }
+
   /// Makes [id] a sub-category of [parentId] (null = main category). Its own sub-categories,
   /// if any, move under [parentId] too, so there is only ever one level.
   Future<void> setParent(int id, int? parentId) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       final now = _now();
       if (parentId != null) {
         await t.update(
@@ -296,7 +345,7 @@ class AppDatabase {
 
   /// Sets the category of each transaction (txn id -> category id) in one go.
   Future<void> moveTxns(Map<int, int> txnToCategory) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       final now = _now();
       final batch = t.batch();
       txnToCategory.forEach((txnId, catId) {
@@ -310,12 +359,11 @@ class AppDatabase {
   /// The deleted ones go to the trash (see [trash]).
   /// [group]: they made way for the import of that name (see [undoReplace]).
   Future<void> deleteTxns(List<int> ids, {String group = ''}) async {
-    await db.transaction((t) async {
-      final now = _now();
+    await _write((t) async {
       for (var i = 0; i < ids.length; i += 500) {
         final part = ids.sublist(i, min(i + 500, ids.length));
         final where = 'id IN (${List.filled(part.length, '?').join(',')})';
-        await _trashTxns(t, now, group: group, where: 't.$where', args: part);
+        await _trashTxns(t, clock(), group: group, where: 't.$where', args: part);
         await _buryTxns(t, where, part);
         await t.delete('transactions', where: where, whereArgs: part);
       }
@@ -330,7 +378,7 @@ class AppDatabase {
   /// Saves a new transaction; returns it with its id and uid.
   Future<Txn> insertTxn(Txn t) async {
     final saved = t.uid == null ? t.copyWith(uid: newUid()) : t;
-    final id = await db.transaction((x) async {
+    final id = await _write((x) async {
       await _notDeleted(x, saved.uid);
       return x.insert('transactions', {...saved.toDb(), 'updated_at': _now()});
     });
@@ -338,24 +386,33 @@ class AppDatabase {
     return saved.copyWith(id: id);
   }
 
+  /// If the entry was deleted by another device while it was open here, what was saved here is
+  /// the later change: it comes back.
   Future<void> updateTxn(Txn t) async {
-    await db.update(
-      'transactions',
-      {...t.toDb()..remove('uid'), 'updated_at': _now()},
-      where: 'id = ?',
-      whereArgs: [t.id],
-    );
+    await _write((x) => _update(x, 'transactions', t.toDb(), t.id, t.uid));
     _touched();
+  }
+
+  Future<void> _update(Transaction t, String table, Map<String, Object?> row, int? id, String? uid) async {
+    final data = {...row, 'updated_at': _now()}
+      ..remove('uid')
+      ..remove('id');
+    if (await t.update(table, data, where: 'id = ?', whereArgs: [id]) > 0 || uid == null) return;
+    // It left and came back through sync, with another id here
+    if (await t.update(table, data, where: 'uid = ?', whereArgs: [uid]) > 0) return;
+    await _notDeleted(t, uid);
+    await t.insert(table, {...data, 'id': id, 'uid': uid});
   }
 
   Future<void> deleteTxn(int id) => deleteTxns([id]);
 
   /// Saves many new transactions (an import, or "Undo" after a delete, which keeps the
   /// old ids and uids). Returns them with their uids.
-  Future<List<Txn>> insertTxns(List<Txn> list) async {
+  /// [at]: when they were like this, if that is not now (see [importTime]).
+  Future<List<Txn>> insertTxns(List<Txn> list, {DateTime? at}) async {
     final withUid = [for (final t in list) t.uid == null ? t.copyWith(uid: newUid()) : t];
-    await db.transaction((x) async {
-      final now = _now();
+    await _write((x) async {
+      final now = at?.millisecondsSinceEpoch ?? _now();
       final batch = x.batch();
       for (final t in withUid) {
         _notDeletedIn(batch, t.uid);
@@ -367,8 +424,14 @@ class AppDatabase {
     return withUid;
   }
 
+  /// The change time for entries of a backup made at [made]. With sync off it is the time of the
+  /// backup: when sync is turned on later, what was edited or deleted on another device since then
+  /// is newer and stays. With sync on, restoring is a change made now.
+  Future<DateTime?> importTime(DateTime? made) async =>
+      made == null || made.isAfter(DateTime.now()) || await getMeta('sync_on') == '1' ? null : made;
+
   Future<int> deleteBySource(String source) async {
-    final n = await db.transaction((t) async {
+    final n = await _write((t) async {
       await _buryTxns(t, 'source = ?', [source]);
       return t.delete('transactions', where: 'source = ?', whereArgs: [source]);
     });
@@ -382,10 +445,11 @@ class AppDatabase {
 
   /// Saves new loans (one typed in, a restored backup, or "Undo" after a delete, which keeps
   /// the old id and uid). Returns them with their ids and uids.
-  Future<List<Loan>> insertLoans(List<Loan> list) async {
+  /// [at]: as in [insertTxns].
+  Future<List<Loan>> insertLoans(List<Loan> list, {DateTime? at}) async {
     final saved = <Loan>[];
-    await db.transaction((x) async {
-      final now = _now();
+    await _write((x) async {
+      final now = at?.millisecondsSinceEpoch ?? _now();
       for (final l in list) {
         final w = l.uid == null ? l.copyWith(uid: newUid()) : l;
         await _notDeleted(x, w.uid);
@@ -397,14 +461,14 @@ class AppDatabase {
   }
 
   Future<void> updateLoan(Loan l) async {
-    await db.update('loans', {...l.toDb()..remove('uid'), 'updated_at': _now()}, where: 'id = ?', whereArgs: [l.id]);
+    await _write((t) => _update(t, 'loans', l.toDb(), l.id, l.uid));
     _touched();
   }
 
   /// Goes to the trash (see [trash]).
   Future<void> deleteLoan(int id) async {
-    await db.transaction((t) async {
-      await _trashLoans(t, _now(), where: 'id = ?', args: [id]);
+    await _write((t) async {
+      await _trashLoans(t, clock(), where: 'id = ?', args: [id]);
       await _buryLoans(t, 'id = ?', [id]);
       await t.delete('loans', where: 'id = ?', whereArgs: [id]);
     });
@@ -414,25 +478,23 @@ class AppDatabase {
   /// "Move to Loans": the transactions [txnIds] go and [loans] come, all in one step (if anything
   /// goes wrong nothing changes). False, without changing anything, if one of them is gone.
   Future<bool> moveTxnsToLoans(List<int> txnIds, List<Loan> loans) async {
-    final done = await db
-        .transaction((t) async {
-          for (final part in _parts(txnIds)) {
-            final where = 'id IN (${List.filled(part.length, '?').join(',')})';
-            await _buryTxns(t, where, part);
-            // Leaving the transaction with an error undoes the parts before this one too.
-            if (await t.delete('transactions', where: where, whereArgs: part) != part.length) throw const _EntryGone();
-          }
-          final now = _now();
-          final batch = t.batch();
-          for (final l in loans) {
-            final w = l.uid == null ? l.copyWith(uid: newUid()) : l;
-            _notDeletedIn(batch, w.uid);
-            batch.insert('loans', {...w.toDb(), 'updated_at': now});
-          }
-          await batch.commit(noResult: true);
-          return true;
-        })
-        .onError<_EntryGone>((_, _) => false);
+    final done = await _write((t) async {
+      for (final part in _parts(txnIds)) {
+        final where = 'id IN (${List.filled(part.length, '?').join(',')})';
+        await _buryTxns(t, where, part);
+        // Leaving the transaction with an error undoes the parts before this one too.
+        if (await t.delete('transactions', where: where, whereArgs: part) != part.length) throw const _EntryGone();
+      }
+      final now = _now();
+      final batch = t.batch();
+      for (final l in loans) {
+        final w = l.uid == null ? l.copyWith(uid: newUid()) : l;
+        _notDeletedIn(batch, w.uid);
+        batch.insert('loans', {...w.toDb(), 'updated_at': now});
+      }
+      await batch.commit(noResult: true);
+      return true;
+    }).onError<_EntryGone>((_, _) => false);
     if (done) _touched();
     return done;
   }
@@ -440,7 +502,7 @@ class AppDatabase {
   /// "Undo" for [moveTxnsToLoans]: the loans go, and the transactions come back with their old
   /// ids and uids.
   Future<void> undoMoveToLoans(List<int> loanIds, List<Txn> txns) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       for (final part in _parts(loanIds)) {
         final where = 'id IN (${List.filled(part.length, '?').join(',')})';
         await _buryLoans(t, where, part);
@@ -464,7 +526,7 @@ class AppDatabase {
   }
 
   Future<int> deleteLoansBySource(String source) async {
-    final n = await db.transaction((t) async {
+    final n = await _write((t) async {
       await _buryLoans(t, 'source = ?', [source]);
       return t.delete('loans', where: 'source = ?', whereArgs: [source]);
     });
@@ -476,9 +538,9 @@ class AppDatabase {
   /// every loan. With sync on, the other device deletes them too. With [keepAs] they all go to
   /// the trash under that name, and [undoReplace] brings them back.
   Future<void> deleteAll({bool loans = true, String? keepAs}) async {
-    await db.transaction((t) async {
+    await _write((t) async {
       if (keepAs != null) {
-        final now = _now();
+        final now = clock();
         await _trashCats(t, now, group: keepAs);
         await _trashTxns(t, now, group: keepAs);
         if (loans) await _trashLoans(t, now, group: keepAs);
@@ -502,7 +564,7 @@ class AppDatabase {
   Future<void> purgeTrash() => db.delete(
     'trash',
     where: 'deleted_at < ?',
-    whereArgs: [_now() - const Duration(days: trashDays).inMilliseconds],
+    whereArgs: [clock() - const Duration(days: trashDays).inMilliseconds],
   );
 
   /// Everything that can be restored, the last deleted first.
@@ -595,18 +657,11 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
-  /// A time for a restored record that wins over the delete on every device, also when the clock
-  /// of the device that deleted it is ahead.
-  Future<int> _afterDelete(Transaction t) async {
-    final r = await t.rawQuery('SELECT MAX(deleted_at) AS m FROM tombstones');
-    return max(_now(), ((r.first['m'] as int?) ?? 0) + 1);
-  }
-
   /// "Restore": puts deleted entries back with their old uids, so with sync on they come back on
   /// the other devices too. A category that was deleted meanwhile is made again.
   /// Returns how many came back.
   Future<int> restoreFromTrash(List<TrashItem> items) async {
-    final n = await db.transaction((t) async => _restore(t, items, await _afterDelete(t)));
+    final n = await _write((t) async => _restore(t, items, _now()));
     _touched();
     return n;
   }
@@ -649,7 +704,7 @@ class AppDatabase {
   /// "Undo" for "Replace all" (or a merge that turned entries into the loans of the file): what
   /// came with the import [group] goes, and everything it had taken away comes back. Entries added by hand since then stay. Returns how many came back.
   Future<int> undoReplace(String group) async {
-    final n = await db.transaction((t) async {
+    final n = await _write((t) async {
       await _buryTxns(t, 'source = ?', [group]);
       await t.delete('transactions', where: 'source = ?', whereArgs: [group]);
       await _buryLoans(t, 'source = ?', [group]);
@@ -658,7 +713,7 @@ class AppDatabase {
       final kept = [
         for (final r in await t.query('trash', where: 'grp = ?', whereArgs: [group])) TrashItem.fromDb(r),
       ];
-      final now = await _afterDelete(t);
+      final now = _now();
       final cats = kept.where((i) => i.kind == 'cat').toList();
       if (cats.isNotEmpty) await _restoreCats(t, cats, now);
       final back = await _restore(t, kept.where((i) => i.kind != 'cat').toList(), now);
@@ -894,7 +949,7 @@ class AppDatabase {
       }
       // 3. transactions. What another device deleted goes to the trash here too, but not what
       // became a loan there (or stopped being one): that money is still in the books.
-      final now = _now();
+      final now = clock();
       final catByLocalId = {for (final r in localCats.values) r['id'] as int: r};
       final asLoan = {
         for (final l in m.loans.values)
@@ -994,18 +1049,51 @@ class AppDatabase {
         batch.insert('tombstones', {'uid': x.uid, 'kind': 'loan', 'deleted_at': x.upd});
       }
       await batch.commit(noResult: true);
+      _newest = max(_newest, m.newest);
       return true;
     });
   }
 
-  /// Empties this device only, leaving no tombstones ("Use the data in Drive" when sync
-  /// is turned on for the first time). The other device is not affected.
-  Future<void> wipeLocalOnly() async {
-    await db.transaction((t) async {
-      await t.delete('transactions');
-      await t.delete('categories');
-      await t.delete('loans');
-      await t.delete('tombstones');
+  /// "Use Drive's data" when sync is turned on: this device gets exactly [m], and what it had
+  /// goes to the trash here. Nothing is deleted on the other devices.
+  Future<void> replaceWithSnapshot(SyncSnapshot m) async {
+    await _write((t) async {
+      final now = clock();
+      await _trashTxns(t, now);
+      await _trashLoans(t, now);
+      for (final table in const ['transactions', 'categories', 'loans', 'tombstones']) {
+        await t.delete(table);
+      }
+    });
+    await applySnapshot(m, expectRevision: revision);
+    _touched();
+  }
+
+  /// Before the first sync. On this device only, leaving nothing behind for sync: tombstones that
+  /// must not count ([deletes]) and copies of what is in Drive under another uid ([copies]) go.
+  /// [bury]: transactions in Drive that are loans here; these go there too.
+  Future<void> forgetRecords({
+    Iterable<String> deletes = const [],
+    Iterable<String> copies = const [],
+    Iterable<String> bury = const [],
+  }) async {
+    await _write((t) async {
+      final batch = t.batch();
+      for (final u in bury) {
+        batch.insert('tombstones', {
+          'uid': u,
+          'kind': 'txn',
+          'deleted_at': _now(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      for (final u in deletes) {
+        batch.delete('tombstones', where: 'uid = ?', whereArgs: [u]);
+      }
+      for (final u in copies) {
+        batch.delete('transactions', where: 'uid = ?', whereArgs: [u]);
+        batch.delete('loans', where: 'uid = ?', whereArgs: [u]);
+      }
+      await batch.commit(noResult: true);
     });
     _touched();
   }

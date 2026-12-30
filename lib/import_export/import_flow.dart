@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
+import '../sync/drive_sync.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
@@ -154,6 +155,12 @@ Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, 
                           'এই ডিভাইসের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। ভুল হলে ৩০ দিনের মধ্যে সেটিংসের ট্রাশ থেকে সব ফেরত আনা যাবে।',
                           'All current transactions and categories on this device will be deleted. If it was a mistake, you can bring everything back from Settings > Trash for 30 days.',
                         ) +
+                        (DriveSync.of(state).enabled
+                            ? tr(
+                                '\n\nসিঙ্ক চালু আছে, তাই আপনার অন্য ডিভাইসেও একই বদল হবে।',
+                                '\n\nSync is on, so your other devices will change in the same way.',
+                              )
+                            : '') +
                         // Only a backup that carries loans replaces them.
                         (state.loans.isEmpty
                             ? ''

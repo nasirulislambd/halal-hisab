@@ -21,14 +21,37 @@ import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
-import '../utils/bn_date.dart';
 import '../utils/fnv.dart';
 import 'sync_data.dart';
 
 enum SyncOutcome { done, unchanged, off, needsSignIn, notConfigured, offline, failed, tooNew, needsChoice, busy }
 
 /// When sync is turned on and both this device and Drive already have (different) data.
-enum FirstSyncChoice { combine, useDrive }
+enum FirstSyncChoice {
+  /// Everything of both, with one of each entry that both have.
+  combine,
+
+  /// Everything of both, also the entries that look the same.
+  keepAll,
+
+  useDrive,
+}
+
+/// What the question at the first sync says: entries on this device, entries in Drive, and how
+/// many of them are on both.
+typedef FirstSyncCounts = ({int here, int there, int same});
+
+/// What is in Drive now.
+class _Remote {
+  _Remote(this.data, {this.id, this.version, this.extra = const []});
+  final SyncSnapshot? data;
+  final String? id;
+  final String? version;
+
+  /// Other sync files (both devices turned sync on together), already combined into [data].
+  /// They go once the combined file is safely in Drive.
+  final List<String> extra;
+}
 
 class DriveSync extends ChangeNotifier {
   DriveSync._(this.state);
@@ -56,6 +79,7 @@ class DriveSync extends ChangeNotifier {
       _kHash = 'sync_hash',
       _kLast = 'sync_last',
       _kError = 'sync_error',
+      _kProblem = 'sync_problem',
       _kDirty = 'sync_dirty';
 
   bool enabled = false;
@@ -65,10 +89,26 @@ class DriveSync extends ChangeNotifier {
   String? lastHash;
   DateTime? last;
   String? lastError;
+
+  /// What kind of problem [lastError] is
+  SyncOutcome? problem;
+
+  /// Sync does not work and will not start again by itself (or has not for a while).
+  bool get stopped {
+    if (!enabled || busy || lastError == null) return false;
+    final since = last == null ? null : DateTime.now().difference(last!);
+    return switch (problem) {
+      SyncOutcome.needsSignIn || SyncOutcome.tooNew || SyncOutcome.notConfigured => true,
+      SyncOutcome.offline => since != null && since > const Duration(days: 3),
+      _ => since == null || since > const Duration(minutes: 10),
+    };
+  }
+
   bool dirty = false;
 
   bool busy = false;
   bool _loaded = false;
+  bool _compared = false;
   Timer? _debounce;
   Timer? _poll;
   bool _visible = true;
@@ -88,6 +128,7 @@ class DriveSync extends ChangeNotifier {
     lastHash = _nz(await db.getMeta(_kHash));
     last = DateTime.tryParse(await db.getMeta(_kLast) ?? '');
     lastError = _nz(await db.getMeta(_kError));
+    problem = SyncOutcome.values.asNameMap()[await db.getMeta(_kProblem)];
     dirty = await db.getMeta(_kDirty) == '1';
     _loaded = true;
     db.onLocalChange = _onLocalChange;
@@ -106,6 +147,7 @@ class DriveSync extends ChangeNotifier {
     await db.setMeta(_kHash, lastHash ?? '');
     await db.setMeta(_kLast, last?.toIso8601String() ?? '');
     await db.setMeta(_kError, lastError ?? '');
+    await db.setMeta(_kProblem, lastError == null ? '' : problem?.name ?? '');
     await db.setMeta(_kDirty, dirty ? '1' : '0');
     notifyListeners();
   }
@@ -155,13 +197,23 @@ class DriveSync extends ChangeNotifier {
     if (!_loaded) await load();
     if (!enabled) return SyncOutcome.off;
     if (busy) return SyncOutcome.busy;
+    if (!_compared) {
+      // The app may have been closed between a change and the note that it waits to be sent.
+      _compared = true;
+      if (!dirty && _hash((await state.db.exportSnapshot()).canonical) != lastHash) dirty = true;
+    }
     if (dirty || fileId == null) return syncNow();
     final auth = await _auth(false);
     if (auth.token == null) return syncNow(); // records the sign-in problem
     final client = _client(auth.token!);
     try {
       final v = await client.version(fileId!);
-      if (v != null && v == remoteVersion) return SyncOutcome.unchanged;
+      if (v != null && v == remoteVersion && lastError == null) {
+        last = DateTime.now(); // still the same on both sides
+        await state.db.setMeta(_kLast, last!.toIso8601String());
+        notifyListeners();
+        return SyncOutcome.unchanged;
+      }
     } on DriveException {
       // a full sync shows the problem
     } finally {
@@ -173,54 +225,75 @@ class DriveSync extends ChangeNotifier {
   // ------------------------------------------------------------ turning on / off
 
   /// Turns sync on (asks Google for permission if needed) and syncs straight away.
-  /// If this device and Drive both have different data, returns needsChoice with the
+  /// If this device and Drive have different entries, returns needsChoice with the
   /// counts, and the screen asks the user; then call again with [choice].
-  Future<(SyncOutcome, String?, (int, int)?)> enable({FirstSyncChoice? choice}) async {
+  Future<(SyncOutcome, String?, FirstSyncCounts?)> enable({FirstSyncChoice? choice}) async {
+    if (!_loaded) await load();
+    final db = state.db;
     final auth = await _auth(true);
     if (auth.status != DriveAuthStatus.ok || auth.token == null) {
       return (_authOutcome(auth.status), auth.message, null);
     }
     final client = _client(auth.token!);
+    final SyncSnapshot remote;
     try {
       email = await client.userEmail();
       WebAuth.rememberAccount(email);
-      if (choice == null) {
-        final (remote, _, _) = await _readRemote(client);
-        final local = await state.db.exportSnapshot();
-        if (remote != null && !remote.isEmpty && !local.isEmpty && !_sameLive(local, remote)) {
-          return (SyncOutcome.needsChoice, null, (local.liveTxnCount, remote.liveTxnCount));
-        }
-      } else if (choice == FirstSyncChoice.useDrive) {
-        await state.db.wipeLocalOnly();
-      }
+      remote = (await _readRemote(client)).data ?? SyncSnapshot();
     } on DriveException catch (e) {
       return (e.status == 0 ? SyncOutcome.offline : SyncOutcome.failed, e.message, null);
     } on SyncFormatException catch (e) {
-      return (e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed, e.message, null);
+      return (e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed, _say(e), null);
     } finally {
       client.close();
     }
+
+    final local = await db.exportSnapshot();
+    final twins = SyncSnapshot.twins(local, remote);
+    if (choice == null && local.entryCount > 0 && remote.entryCount > 0) {
+      // A device that was in sync before just carries on. The question is for two sets of
+      // entries that never met, and for the same entries made separately on both.
+      if (!_metBefore(local, remote) || twins.count > 0) {
+        return (SyncOutcome.needsChoice, null, (here: local.entryCount, there: remote.entryCount, same: twins.count));
+      }
+    }
+
     enabled = true;
     dirty = true;
     lastError = null;
     await _save();
+    if (choice == FirstSyncChoice.useDrive) {
+      await db.replaceWithSnapshot(remote.resolve());
+    } else {
+      final one = choice == FirstSyncChoice.combine;
+      await db.forgetRecords(
+        deletes: _staleDeletes(local, remote),
+        copies: one ? twins.here : const {},
+        bury: one ? twins.there : const {},
+      );
+    }
+    await state.reload();
     _schedulePoll();
     final o = await syncNow(interactive: true);
-    return (o, lastError, null);
+    return (o == SyncOutcome.unchanged ? SyncOutcome.done : o, lastError, null);
   }
 
-  /// Both have the same entries already (for example the same backup was restored on
-  /// both): no need to ask.
-  static bool _sameLive(SyncSnapshot a, SyncSnapshot b) {
-    Set<String> live(SyncSnapshot s) => {
-      for (final t in s.txns.values)
-        if (!t.del) t.uid,
-      for (final l in s.loans.values)
-        if (!l.del) l.uid,
-    };
-    final x = live(a), y = live(b);
-    return x.length == y.length && x.containsAll(y);
-  }
+  /// Some of the entries here are the very same records as in Drive.
+  static bool _metBefore(SyncSnapshot a, SyncSnapshot b) =>
+      a.txns.values.any((t) => !t.del && b.txns.containsKey(t.uid)) ||
+      a.loans.values.any((l) => !l.del && b.loans.containsKey(l.uid));
+
+  /// What was deleted here while sync was off (also by "Replace all" or "Undo this import") but is
+  /// alive in Drive. Turning sync on never deletes anything on the other devices, so these
+  /// deletes are dropped and the entries come back here. Deleted loans whose transactions are
+  /// back here (an undone move) stay deleted, or the money would count twice.
+  static List<String> _staleDeletes(SyncSnapshot local, SyncSnapshot remote) => [
+    for (final t in local.txns.values)
+      if (t.del && remote.txns[t.uid]?.del == false) t.uid,
+    for (final l in local.loans.values)
+      if (l.del && remote.loans[l.uid]?.del == false)
+        if (!remote.loans[l.uid]!.from.any((u) => local.txns[u]?.del == false)) l.uid,
+  ];
 
   /// Turns sync off. The data stays on this device and in Drive.
   Future<void> disable() async {
@@ -252,30 +325,58 @@ class DriveSync extends ChangeNotifier {
   };
 
   /// Reads the sync file. If two were made at the same time (both devices turned sync
-  /// on together), they are combined and the newer one is removed.
-  Future<(SyncSnapshot?, String?, String?)> _readRemote(DriveClient client) async {
+  /// on together), they are combined.
+  Future<_Remote> _readRemote(DriveClient client) async {
     if (fileId != null) {
       final v = await client.version(fileId!);
       if (v != null) {
-        final snap = SyncSnapshot.decode(utf8.decode(await client.download(fileId!), allowMalformed: true));
-        return (snap, fileId, v);
+        try {
+          return _Remote(_decode(await client.download(fileId!)), id: fileId, version: v);
+        } on SyncFormatException catch (e) {
+          // Every device keeps all of the data itself, so this one writes the file again.
+          if (!e.damaged || !enabled || (await state.db.exportSnapshot()).entryCount == 0) rethrow;
+          return _Remote(null, id: fileId, version: v);
+        }
       }
-      fileId = null; // deleted in Drive: look again / make a new one
+      // Deleted in Drive, or this is another person's Drive now: never mix two accounts.
+      final who = email == null ? null : await client.userEmail();
+      if (who != null && who.toLowerCase() != email!.toLowerCase()) {
+        throw DriveException(
+          409,
+          tr(
+            'এখন অন্য Google অ্যাকাউন্টে ($who) লগইন আছে। সিঙ্ক চালু ছিল $email দিয়ে। সিঙ্ক বন্ধ করে ঠিক অ্যাকাউন্টে আবার চালু করুন।',
+            'This device is signed in to another Google account ($who). Sync was turned on with $email. Turn sync off and on again with the right account.',
+          ),
+        );
+      }
+      fileId = null;
     }
     final found = await client.findByName(DriveClient.syncFileName);
-    if (found.isEmpty) return (null, null, null);
-    var snap = SyncSnapshot.decode(utf8.decode(await client.download(found.first.id), allowMalformed: true));
-    for (final extra in found.skip(1)) {
+    if (found.isEmpty) return _Remote(null);
+    var snap = _decode(await client.download(found.first.id));
+    final extra = <String>[];
+    for (final x in found.skip(1)) {
       try {
-        final other = SyncSnapshot.decode(utf8.decode(await client.download(extra.id), allowMalformed: true));
-        snap = SyncSnapshot.merge(snap, other);
-        await client.delete(extra.id);
+        snap = SyncSnapshot.merge(snap, _decode(await client.download(x.id)));
+        extra.add(x.id);
       } on SyncFormatException {
         // leave a file we do not understand alone
       }
     }
-    return (snap, found.first.id, found.length > 1 ? null : found.first.version);
+    return _Remote(snap, id: found.first.id, version: found.first.version, extra: extra);
   }
+
+  static String _say(SyncFormatException e) => e.tooNew
+      ? tr(
+          'Drive-এর সিঙ্ক ফাইলটা নতুন ভার্সনের অ্যাপের। এই অ্যাপটা আপডেট করুন।',
+          'The sync file comes from a newer version of the app. Please update this app.',
+        )
+      : tr(
+          'Drive-এর সিঙ্ক ফাইলটা পড়া যাচ্ছে না। যে ডিভাইসে হিসাব আছে সেটাতে আগে সিঙ্ক করুন, সেটা ফাইলটা আবার বানিয়ে দেবে।',
+          'The sync file in Drive cannot be read. Sync a device that has your data first: it writes the file again.',
+        );
+
+  static SyncSnapshot _decode(List<int> bytes) => SyncSnapshot.decode(utf8.decode(bytes, allowMalformed: true));
 
   // FNV-1a, enough to notice "nothing changed since last time"
   static String _hash(String s) => fnv1a63(s);
@@ -298,6 +399,7 @@ class DriveSync extends ChangeNotifier {
       if (auth.status != DriveAuthStatus.ok || auth.token == null) {
         final o = _authOutcome(auth.status);
         if (o != SyncOutcome.busy) {
+          problem = o;
           lastError = switch (o) {
             SyncOutcome.needsSignIn => tr('Google-এ আবার লগইন করতে হবে', 'Please sign in to Google again'),
             SyncOutcome.notConfigured => tr('Google সেটআপ শেষ হয়নি', 'Google setup is not finished'),
@@ -316,16 +418,13 @@ class DriveSync extends ChangeNotifier {
         }
         return SyncOutcome.busy; // kept changing; the next change tries again
       } on DriveException catch (e) {
+        problem = e.status == 0 ? SyncOutcome.offline : SyncOutcome.failed;
         lastError = e.status == 0 ? tr('ইন্টারনেট নেই', 'No internet connection') : e.message;
         await _save();
         return e.status == 0 ? SyncOutcome.offline : SyncOutcome.failed;
       } on SyncFormatException catch (e) {
-        lastError = e.tooNew
-            ? tr(
-                'Drive-এর সিঙ্ক ফাইলটা নতুন ভার্সনের অ্যাপের। এই অ্যাপটা আপডেট করুন।',
-                'The sync file comes from a newer version of the app. Please update this app.',
-              )
-            : e.message;
+        problem = e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed;
+        lastError = _say(e);
         await _save();
         return e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed;
       } finally {
@@ -340,13 +439,14 @@ class DriveSync extends ChangeNotifier {
   /// One round. null = something changed on this device meanwhile, try again.
   Future<SyncOutcome?> _syncOnce(DriveClient client) async {
     final db = state.db;
-    final (remote, id, version) = await _readRemote(client);
+    final read = await _readRemote(client);
+    final _Remote(data: remote, :id, :version) = read;
     final rev = db.revision;
     final local = await db.exportSnapshot();
     final merged = SyncSnapshot.merge(local, remote ?? SyncSnapshot()).resolve();
     final mergedText = merged.canonical;
     final changedHere = mergedText != local.canonical;
-    final changedThere = remote == null || mergedText != remote.canonical;
+    final changedThere = remote == null || read.extra.isNotEmpty || mergedText != remote.canonical;
 
     if (changedHere) {
       if (!await db.applySnapshot(merged, expectRevision: rev)) return null;
@@ -373,6 +473,9 @@ class DriveSync extends ChangeNotifier {
           return null;
         }
         newVersion = await client.replaceContent(newId, bytes);
+        for (final x in read.extra) {
+          await client.delete(x);
+        }
       }
     }
     fileId = newId;
@@ -387,18 +490,6 @@ class DriveSync extends ChangeNotifier {
       _debounce = Timer(changeDelay, () => syncNow());
     }
     return changedHere || changedThere ? SyncOutcome.done : SyncOutcome.unchanged;
-  }
-
-  String statusLine() {
-    if (!enabled) {
-      return tr(
-        'বন্ধ আছে। ফোন আর কম্পিউটার দুটোতেই একই Google অ্যাকাউন্টে চালু করলে দুটোতে একই হিসাব থাকবে।',
-        'Off. Turn it on on your phone and your computer with the same Google account to keep the same data on both.',
-      );
-    }
-    final l = last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(last!)}, ${fmtTime(last!)}';
-    final waiting = dirty ? tr('\nনতুন পরিবর্তন পাঠানোর অপেক্ষায়', '\nNew changes are waiting to be sent') : '';
-    return tr('শেষ সিঙ্ক: $l$waiting', 'Last sync: $l$waiting');
   }
 
   @override

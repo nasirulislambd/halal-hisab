@@ -43,12 +43,16 @@ class ImportBundle {
     this.errors = const [],
     this.loans,
     this.isBackup = false,
+    this.madeAt,
   });
   final List<ImportRow> rows;
 
   /// A Halal Hisab JSON backup. Only that can take the place of everything ("Replace all"): a
   /// CSV, Excel or PDF file is a list of entries to add.
   final bool isBackup;
+
+  /// When a JSON backup was made
+  final DateTime? madeAt;
 
   /// Loans of a JSON backup. null = the file cannot have any (a CSV, or a backup from before
   /// loans), so "Replace all" leaves the loans on this device alone.
@@ -216,7 +220,13 @@ class BackupService {
         ),
       );
     }
-    return ImportBundle(rows: rows, categoryColors: colors, loans: loans, isBackup: true);
+    return ImportBundle(
+      rows: rows,
+      categoryColors: colors,
+      loans: loans,
+      isBackup: true,
+      madeAt: DateTime.tryParse('${data['exportedAt']}'),
+    );
   }
 
   static final _uidForm = RegExp(r'^[0-9a-f]{32}$');
@@ -449,8 +459,9 @@ class BackupService {
       );
     }
     if (gone.isNotEmpty) await db.deleteTxns(gone, group: source);
-    await db.insertTxns(toInsert);
-    if (loans.isNotEmpty) await db.insertLoans([for (final l in loans) l.copyWith(source: source)]);
+    final at = await db.importTime(b.madeAt);
+    await db.insertTxns(toInsert, at: at);
+    if (loans.isNotEmpty) await db.insertLoans([for (final l in loans) l.copyWith(source: source)], at: at);
     await state.reload();
     return ImportResult(
       added: toInsert.length,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
+import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
@@ -34,7 +35,7 @@ void showSavedSnack({
     action: SnackBarAction(
       label: tr('দেখুন', 'Show'),
       onPressed: () {
-        if (state.filterActive) state.clearFilter();
+        if (state.filterActive) state.setFilter(FilterCriteria.empty);
         if (!state.window.contains(txn.dateTime)) state.setPeriod(const PeriodSelection(PeriodKind.all));
         openList();
       },

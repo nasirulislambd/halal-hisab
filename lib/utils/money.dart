@@ -42,7 +42,7 @@ String plainMoney(int paisa) {
 
 /// "150", "150.5", "1,500" -> paisa. null when invalid.
 int? parseMoney(String input) {
-  final cleaned = _normalizeDigits(input).replaceAll(',', '').replaceAll(taka, '').trim();
+  final cleaned = latinDigits(input).replaceAll(',', '').replaceAll(taka, '').trim();
   if (cleaned.isEmpty) return null;
   final v = double.tryParse(cleaned);
   if (v == null || v.isNaN || v.isInfinite) return null;
@@ -52,7 +52,7 @@ int? parseMoney(String input) {
 /// Small calculator: "95+50" -> 14500 paisa. + − × ÷ and brackets work.
 /// null when the result is 0 or less, or invalid.
 int? evaluateAmount(String input) {
-  var s = _normalizeDigits(input)
+  var s = latinDigits(input)
       .replaceAll(',', '')
       .replaceAll(' ', '')
       .replaceAll('×', '*')
@@ -73,7 +73,8 @@ int? evaluateAmount(String input) {
 
 bool hasOperator(String input) => RegExp(r'[+\-−*/×÷]').hasMatch(input.trim().replaceFirst(RegExp(r'^-'), ''));
 
-String _normalizeDigits(String s) {
+/// "৪৫০" -> "450"
+String latinDigits(String s) {
   const bn = '০১২৩৪৫৬৭৮৯';
   final b = StringBuffer();
   for (final ch in s.split('')) {

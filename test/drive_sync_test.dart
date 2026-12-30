@@ -196,7 +196,7 @@ void main() {
     await pc.addTxn(entry(b.id!, 999, note: 'typed on pc'));
     var (o, _, counts) = await DriveSync.of(pc).enable();
     expect(o, SyncOutcome.needsChoice);
-    expect(counts, (1, 1));
+    expect(counts, (here: 1, there: 1, same: 0));
     expect(DriveSync.of(pc).enabled, isFalse);
 
     // "Use Drive's data": the computer's own entry goes, the phone is not touched.
