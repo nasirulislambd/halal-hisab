@@ -100,7 +100,8 @@ deleted on one appears on the other, within about a minute while both are online
 * **Sub-categories** (optional, one level): e.g. Transport › Rickshaw. A main category can be
   made a sub-category of another (its transactions go with it), a sub-category can become a
   main category again, and any category can be merged into another. The chart and the
-  filter count a main category together with its sub-categories.
+  filter count a main category together with its sub-categories. In the filter and the report
+  the arrow next to a main category opens its sub-categories, to pick just one of them.
 * The most used categories come first when adding an entry (recent use counts more).
 * Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
   (date, type, category, note text) with an on/off switch.
@@ -357,7 +358,7 @@ data, plus sample PDFs, into `tool/screens/`.
 | `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
 | `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
-| `categories/` | Category management and the category picker |
+| `categories/` | Category management, the category picker and the checklist with arrows (filter, report) |
 | `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
 | `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) |
 | `platform/` | `isDesktop` / `isWeb` / `isPhoneApp`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |

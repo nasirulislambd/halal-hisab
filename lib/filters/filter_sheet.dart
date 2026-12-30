@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../categories/category_tree.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../widgets/glass.dart';
@@ -95,11 +96,6 @@ class _FilterSheetState extends State<FilterSheet> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final text = Theme.of(context).textTheme;
-    final q = catSearch.text.trim().toLowerCase();
-    final cats = state
-        .categoriesByUsage()
-        .where((c) => q.isEmpty || state.categoryLabel(c).toLowerCase().contains(q))
-        .toList();
 
     Widget body(ScrollController? scroll) => Column(
       children: [
@@ -198,7 +194,7 @@ class _FilterSheetState extends State<FilterSheet> {
                           onPressed: () => setState(
                             () => f = f.copyWith(
                               useCategories: true,
-                              categoryIds: {...f.categoryIds, ...cats.map((c) => c.id!)},
+                              categoryIds: selectGroups(state, f.categoryIds, categoryGroups(state, catSearch.text)),
                             ),
                           ),
                           child: Text(tr('সব বাছুন', 'Select all')),
@@ -211,27 +207,12 @@ class _FilterSheetState extends State<FilterSheet> {
                     ),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 280),
-                      child: ListView(
+                      child: CategoryTree(
+                        query: catSearch.text,
+                        dense: true,
                         shrinkWrap: true,
-                        children: [
-                          for (final c in cats)
-                            CheckboxListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(state.categoryLabel(c)),
-                              subtitle: c.isSub || state.subsOf(c.id!).isEmpty
-                                  ? null
-                                  : Text(tr('সাব-ক্যাটাগরি সহ', 'Includes its sub-categories')),
-                              secondary: Text(nd(state.usage[c.id] ?? 0), style: Theme.of(context).textTheme.bodySmall),
-                              value: f.categoryIds.contains(c.id),
-                              onChanged: (v) {
-                                final s = {...f.categoryIds};
-                                v == true ? s.add(c.id!) : s.remove(c.id);
-                                setState(() => f = f.copyWith(categoryIds: s, useCategories: true));
-                              },
-                            ),
-                        ],
+                        selected: f.categoryIds,
+                        onChanged: (s) => setState(() => f = f.copyWith(categoryIds: s, useCategories: true)),
                       ),
                     ),
                   ],

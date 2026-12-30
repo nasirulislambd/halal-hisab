@@ -201,6 +201,10 @@ main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:18px;padding
 .catlist label{display:flex;gap:10px;align-items:center;padding:7px 8px;border-radius:10px;cursor:pointer}
 .catlist label.sub{padding-left:30px}
 .catlist label:hover{background:var(--chip)}
+.catarrow{width:28px;height:28px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:inherit;padding:0}
+button.catarrow{cursor:pointer}
+button.catarrow:hover{background:var(--line)}
+.catarrow.on .icon{transform:rotate(180deg)}
 .catlist input{accent-color:var(--green);width:17px;height:17px}
 .plist{max-height:min(52vh,460px);overflow:auto;margin-top:10px}
 .prow{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:14px;cursor:pointer}
@@ -285,6 +289,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--chip);border-radius:6p
   <symbol id="i-spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 3h8l4 4v14H6zM12 17v-6M9.5 13.5L12 11l2.5 2.5"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-ne" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></symbol>
   <symbol id="i-sw" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M17 7L7 17M15 17H7V9"/></symbol>
 </svg>
@@ -410,6 +415,7 @@ const T = {
   catsTitle:['Categories ({n})','ক্যাটাগরি ({n})'], catsHelp:['Most used first. Click a category to add a sub-category, move it or merge it.','বেশি ব্যবহৃত আগে। কোনো ক্যাটাগরিতে চাপ দিয়ে সাব-ক্যাটাগরি যোগ, অন্য ক্যাটাগরিতে সরানো বা মার্জ করুন।'],
   noCatsYet:['No categories yet. Click "New category" to make your own, or "New" while adding an entry. Importing a file creates its categories for you.','এখনো কোনো ক্যাটাগরি নেই। "নতুন ক্যাটাগরি" চেপে নিজের মতো তৈরি করুন, অথবা লেনদেন যোগ করার সময় "নতুন" চাপুন। ফাইল থেকে ইমপোর্ট করলে ফাইলের ক্যাটাগরিগুলো নিজে থেকেই তৈরি হবে।'],
   nTx:['{n} transactions','{n}টি লেনদেন'], nTx1:['1 transaction','১টি লেনদেন'], nSubs:['{n} sub-categories','{n}টি সাব-ক্যাটাগরি'], nSubs1:['1 sub-category','১টি সাব-ক্যাটাগরি'],
+  showSubs:['Show sub-categories','সাব-ক্যাটাগরি দেখুন'], hideSubs:['Hide sub-categories','সাব-ক্যাটাগরি লুকান'],
   rename:['Rename','নাম বদলান'], colour:['Change colour','রঙ বদলান'], addSub:['Add sub-category','সাব-ক্যাটাগরি যোগ করুন'],
   makeSubOf:['Make it a sub-category of…','অন্য ক্যাটাগরির সাব-ক্যাটাগরি বানান'], moveInto:['Move into another category','অন্য ক্যাটাগরির ভিতরে সরান'],
   goesWith:['All its transactions go with it','সব লেনদেন সাথে যাবে'], makeMain:['Make it a main category','মূল ক্যাটাগরি বানান'],
@@ -1035,16 +1041,33 @@ function dateBox(inp){
 /** Filter part on/off: a tick box, as in the app's filter. */
 function ck(v,on){ const c=el('input',{type:'checkbox', checked:v}); c.onchange=()=>on(c.checked); c.set=x=>{ c.checked=x; }; return c; }
 function sw(v,on){ const c=el('button',{class:'switch'+(v?' on':''), type:'button'}); c.onclick=()=>{ v=!v; c.classList.toggle('on',v); on(v); }; c.set=x=>{ v=x; c.classList.toggle('on',x); }; return c; }
-/** Category checklist: main categories with their sub-categories under them. */
+/** Category checklist: only main categories at first; the arrow of one opens its sub-categories (the
+    same as in the app: lib/categories/category_tree.dart). A ticked main category stands for all of them. */
 function catChecklist(selected, onChange){
   const search=el('input',{type:'search', placeholder:t('search')});
   const list=el('div',{class:'catlist'});
-  const draw=()=>{ list.innerHTML=''; const q=search.value.trim().toLowerCase();
+  const partly=()=>[...selected].map(id=>(catById.get(id)||{}).parent).filter(p=>p!=null && !selected.has(p));
+  const open=new Set(partly()); let found=null, lastQ=''; // found: the open ones during a search
+  const toggle=c=>{ const subs=subsOf(c.id).map(x=>x.id);
+    if(c.parent==null){ const on=selected.has(c.id); subs.forEach(id=>selected.delete(id)); on? selected.delete(c.id) : selected.add(c.id); }
+    else if(selected.delete(c.parent)){ subsOf(c.parent).forEach(x=>selected.add(x.id)); selected.delete(c.id); }
+    else if(!selected.delete(c.id)) selected.add(c.id);
+    onChange(); draw(); };
+  const draw=()=>{ const top=list.scrollTop, focus=(document.activeElement||{dataset:{}}).dataset.k; list.innerHTML=''; const q=search.value.trim().toLowerCase();
     if(!data.categories.length){ list.append(el('div',{class:'empty', style:'padding:14px'}, t('noCatsYet'))); return; }
-    for(const m of mainsByUsage()){ const subs=subsByUsage(m.id); const mainHit=!q || m.name.toLowerCase().includes(q);
-      const hits=subs.filter(s=>mainHit || s.name.toLowerCase().includes(q)); if(!mainHit && !hits.length) continue;
-      for(const c of [m, ...hits]){ const cb=el('input',{type:'checkbox', checked:selected.has(c.id), onchange:()=>{ cb.checked? selected.add(c.id) : selected.delete(c.id); onChange(); }});
-        list.append(el('label',{class:c.parent!=null?'sub':''}, cb, el('span',{class:'sw', style:'width:12px;height:12px;border-radius:4px;flex:none;background:'+hex(c.color)}), el('span',{style:'flex:1'}, c.name), el('span',{class:'muted small'}, nd(c.parent!=null? c.count : usageWithSubs(c.id))))); } } };
+    if(q!==lastQ){ found = q? new Set() : null; if(!q) partly().forEach(id=>open.add(id)); }
+    const fresh=q!==lastQ; lastQ=q; const isOpen=found||open;
+    for(const m of mainsByUsage()){ const subs=subsByUsage(m.id), own=subs.filter(s=>s.name.toLowerCase().includes(q)); const mainHit=m.name.toLowerCase().includes(q);
+      const hits=mainHit? subs : own; if(!mainHit && !hits.length) continue;
+      if(q && fresh && own.length) found.add(m.id);
+      const o=isOpen.has(m.id), on=selected.has(m.id), some=on? 0 : subs.filter(s=>selected.has(s.id)).length;
+      for(const c of o? [m, ...hits] : [m]){ const sub=c.parent!=null;
+        const cb=el('input',{type:'checkbox', 'data-k':'c'+c.id, checked: on || selected.has(c.id), onchange:()=>toggle(c)}); if(!sub) cb.indeterminate=some>0;
+        const arrow= !sub && hits.length? el('button',{type:'button', 'data-k':'a'+c.id, class:'catarrow'+(o?' on':''), title:t(o?'hideSubs':'showSubs'), 'aria-label':t(o?'hideSubs':'showSubs'), 'aria-expanded':String(o),
+          onclick:e=>{ e.preventDefault(); o? isOpen.delete(m.id) : isOpen.add(m.id); draw(); }}, icon('chev',18)) : el('span',{class:'catarrow'});
+        list.append(el('label',{class:sub?'sub':''}, cb, el('span',{class:'sw', style:'width:12px;height:12px;border-radius:4px;flex:none;background:'+hex(c.color)}), el('span',{style:'flex:1'}, c.name),
+          el('span',{class:'muted small'}, some && !sub? nd(some)+' / '+nd(subs.length) : nd(sub? c.count : usageWithSubs(c.id))), arrow)); } }
+    list.scrollTop=top; const e=focus && list.querySelector('[data-k="'+focus+'"]'); if(e) e.focus({preventScroll:true}); };
   search.addEventListener('input',draw); draw();
   return {search, list, draw};
 }
@@ -1069,7 +1092,7 @@ function openFilter(){
     sec(t('date'), dSw, el('div',{class:'two'}, el('div',null, el('label',{class:'f'},t('from')), dateBox(from)), el('div',null, el('label',{class:'f'},t('to')), dateBox(to)))),
     sec(t('type'), tSw, tseg),
     sec(t('category'), cSw, cl.search, cl.list, el('div',{style:'display:flex;gap:6px;margin-top:6px'},
-      el('button',{class:'linkbtn', type:'button', onclick:()=>{ data.categories.forEach(c=>f.cats.add(c.id)); f.useCats=true; cSw.set(true); cl.draw(); }}, t('all')),
+      el('button',{class:'linkbtn', type:'button', onclick:()=>{ f.cats.clear(); mains().forEach(c=>f.cats.add(c.id)); f.useCats=true; cSw.set(true); cl.draw(); }}, t('all')),
       el('button',{class:'linkbtn', type:'button', onclick:()=>{ f.cats.clear(); f.useCats=false; cSw.set(false); cl.draw(); }}, t('none')))),
     sec(t('noteHas'), nSw, note),
     el('div',{class:'acts'},
