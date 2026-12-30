@@ -28,7 +28,7 @@ class CategoryDonut extends StatefulWidget {
 
   /// Show + or − before the middle amount (the balance), like the balance card does.
   final bool signed;
-  final ValueChanged<int>? onTapCategory;
+  final ValueChanged<CategorySlice>? onTapCategory;
 
   static const double minPercent = 2;
 
@@ -199,7 +199,7 @@ class _CategoryDonutState extends State<CategoryDonut> {
     );
   }
 
-  Widget _bubble(BuildContext context, CategorySlice s, BoxConstraints box, ValueChanged<int>? onTap) {
+  Widget _bubble(BuildContext context, CategorySlice s, BoxConstraints box, ValueChanged<CategorySlice>? onTap) {
     const w = 200.0, h = 104.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final left = (_at.dx - w / 2).clamp(0.0, box.maxWidth - w);
@@ -215,7 +215,7 @@ class _CategoryDonutState extends State<CategoryDonut> {
         cursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
         child: GestureDetector(
           onTap: () {
-            if (canOpen) onTap(s.categoryId!);
+            if (canOpen) onTap(s);
             _select(null, Offset.zero);
           },
           child: TweenAnimationBuilder<double>(

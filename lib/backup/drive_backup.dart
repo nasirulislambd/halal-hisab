@@ -14,7 +14,6 @@ import 'package:flutter/foundation.dart';
 import '../import_export/backup_service.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
-import '../utils/bn_date.dart';
 import '../utils/fnv.dart';
 import 'drive_client.dart';
 import 'web_auth.dart';
@@ -42,7 +41,8 @@ enum BackupFrequency {
       BackupFrequency.values.firstWhere((f) => f.key == k, orElse: () => BackupFrequency.weekly);
 }
 
-enum BackupOutcome { done, unchanged, notDue, off, needsSignIn, notConfigured, offline, failed }
+/// empty: there is nothing to back up yet (a new phone, for example).
+enum BackupOutcome { done, unchanged, notDue, off, empty, needsSignIn, notConfigured, offline, failed }
 
 /// Settings and state, saved in the database's meta table.
 class DriveBackupSettings {
@@ -66,6 +66,17 @@ class DriveBackup extends ChangeNotifier {
 
   /// One instance per app state.
   static DriveBackup of(AppState state) => _instances[state] ??= DriveBackup._(state);
+
+  /// Only for tests: another way to reach "Drive".
+  @visibleForTesting
+  static Future<DriveAuthResult> Function({required bool interactive})? authOverride;
+  @visibleForTesting
+  static DriveClient Function(String token)? clientOverride;
+
+  Future<DriveAuthResult> _auth({required bool interactive}) =>
+      (authOverride ?? DriveAuth.authorize)(interactive: interactive);
+
+  DriveClient _client(String token) => (clientOverride ?? DriveClient.new)(token);
 
   final settings = DriveBackupSettings();
   bool busy = false;
@@ -121,11 +132,12 @@ class DriveBackup extends ChangeNotifier {
   /// Turns backup on: asks Google for permission (shows the account picker),
   /// then makes the first backup straight away.
   Future<(BackupOutcome, String?)> enable() async {
-    final auth = await DriveAuth.authorize(interactive: true);
+    if (!_loaded) await load();
+    final auth = await _auth(interactive: true);
     if (auth.status != DriveAuthStatus.ok || auth.token == null) {
       return (_authOutcome(auth.status), auth.message);
     }
-    final client = DriveClient(auth.token!);
+    final client = _client(auth.token!);
     try {
       settings.email = await client.userEmail();
       WebAuth.rememberAccount(settings.email);
@@ -167,6 +179,9 @@ class DriveBackup extends ChangeNotifier {
     if (!_loaded) await load();
     if (!settings.enabled) return BackupOutcome.off;
     if (busy) return BackupOutcome.notDue;
+    // Never an empty backup: on a new phone it would stand on top of the real ones, and push
+    // the oldest of them out.
+    if (state.allTransactions.isEmpty && state.loans.isEmpty) return BackupOutcome.empty;
     final now = DateTime.now();
     if (!force && settings.last != null && now.isBefore(settings.frequency.next(settings.last!))) {
       return BackupOutcome.notDue;
@@ -179,7 +194,7 @@ class DriveBackup extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      var auth = await DriveAuth.authorize(interactive: interactive);
+      var auth = await _auth(interactive: interactive);
       if (auth.status != DriveAuthStatus.ok || auth.token == null) {
         final o = _authOutcome(auth.status);
         if (o == BackupOutcome.notDue) return o;
@@ -193,12 +208,12 @@ class DriveBackup extends ChangeNotifier {
         return o;
       }
       for (var attempt = 0; attempt < 2; attempt++) {
-        final client = DriveClient(auth.token!);
+        final client = _client(auth.token!);
         try {
           settings.folderId = await client.ensureFolder(knownId: settings.folderId);
           final stamp = now.toIso8601String().substring(0, 16).replaceAll(RegExp('[-:]'), '').replaceAll('T', '_');
           await client.upload(settings.folderId!, '$filePrefix$stamp.json', utf8.encode(json));
-          await _prune(client);
+          await _prune(client, utf8.encode(json).length);
           settings
             ..last = now
             ..lastHash = hash
@@ -207,7 +222,7 @@ class DriveBackup extends ChangeNotifier {
           return BackupOutcome.done;
         } on DriveException catch (e) {
           if (e.unauthorized && attempt == 0) {
-            auth = await DriveAuth.authorize(interactive: interactive);
+            auth = await _auth(interactive: interactive);
             if (auth.token != null) continue;
           }
           settings.lastError = e.status == 0 ? tr('ইন্টারনেট নেই', 'No internet connection') : e.message;
@@ -224,10 +239,14 @@ class DriveBackup extends ChangeNotifier {
     }
   }
 
-  Future<void> _prune(DriveClient client) async {
+  /// Keeps the newest ones ([DriveBackupSettings.keep]). An older one that is more than twice as
+  /// big as the backup just made stays too: it holds far more than this device has now, so it may
+  /// be the one that is needed (a new phone that was not restored yet).
+  Future<void> _prune(DriveClient client, int size) async {
     try {
       final files = (await client.list(settings.folderId!)).where((f) => f.name.startsWith(filePrefix)).toList();
       for (final f in files.skip(settings.keep)) {
+        if (f.size > size * 2) continue;
         await client.delete(f.id);
       }
     } catch (_) {
@@ -237,26 +256,13 @@ class DriveBackup extends ChangeNotifier {
 
   /// For the restore list.
   Future<(List<DriveFile>, DriveClient)?> listBackups() async {
-    final auth = await DriveAuth.authorize(interactive: true);
+    final auth = await _auth(interactive: true);
     if (auth.token == null) return null;
-    final client = DriveClient(auth.token!);
+    final client = _client(auth.token!);
     settings.folderId = await client.ensureFolder(knownId: settings.folderId);
     final files = (await client.list(
       settings.folderId!,
     )).where((f) => f.name.endsWith('.json') && f.name != DriveClient.syncFileName).toList();
     return (files, client);
-  }
-
-  String statusLine() {
-    final s = settings;
-    if (!s.enabled)
-      return tr(
-        'বন্ধ আছে। চালু না করলে অ্যাপ ইন্টারনেটে যায় না।',
-        'Off. The app does not go online unless you turn this on.',
-      );
-    final last = s.last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(s.last!)}, ${fmtTime(s.last!)}';
-    final next = s.nextDue!;
-    final nextText = next.isBefore(DateTime.now()) ? tr('এখনই', 'now') : fmtDateLong(next);
-    return tr('শেষ ব্যাকআপ: $last\nপরের ব্যাকআপ: $nextText', 'Last backup: $last\nNext backup: $nextText');
   }
 }

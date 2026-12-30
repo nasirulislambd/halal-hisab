@@ -7,6 +7,7 @@ import '../security/lock_settings.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
+import 'trash_screen.dart';
 
 /// Shown in Settings. test/app_version_test.dart fails when it differs from pubspec.yaml,
 /// so it cannot be forgotten again.
@@ -73,6 +74,22 @@ class SettingsScreen extends StatelessWidget {
           ),
           SectionLabel(tr('অ্যাপ লক', 'App lock')),
           LockSettingsCard(lock: AppLock.of(state.db)),
+          SectionLabel(tr('মোছা হিসাব', 'Deleted entries')),
+          SoftCard(
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+              leading: const Icon(Icons.delete_outline_rounded, color: AppColors.brandGreen),
+              title: Text(tr('ট্রাশ', 'Trash'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                tr(
+                  'মোছা লেনদেন ও ধার ৩০ দিন পর্যন্ত ফিরিয়ে আনুন',
+                  'Restore deleted transactions and loans for 30 days',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+            ),
+          ),
           SectionLabel(tr('গোপনীয়তা ও নিরাপত্তা', 'Privacy & security')),
           SoftCard(
             padding: const EdgeInsets.all(18),
@@ -88,16 +105,6 @@ class SettingsScreen extends StatelessWidget {
                     'The app goes online only when Drive backup or sync is on, and only to your own Drive. No ads or tracking.',
                   ),
                 ),
-                if (isPhoneApp)
-                  _point(
-                    context,
-                    Icons.computer_rounded,
-                    tr('পিসি থেকে ব্যবহার শুধু একই WiFi-তে', 'Use from PC stays on your WiFi'),
-                    tr(
-                      'শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে। কম্পিউটার যুক্ত থাকলে তবেই অ্যাপ ব্যাকগ্রাউন্ডে চলে।',
-                      'Only a computer on the same WiFi can connect, with the code. Data stays on the phone. The app runs in the background only while a computer is connected.',
-                    ),
-                  ),
                 _point(
                   context,
                   isDesktop ? Icons.computer_rounded : Icons.phone_android_rounded,

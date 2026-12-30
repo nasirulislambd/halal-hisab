@@ -6,13 +6,13 @@ import 'app.dart';
 import 'backup/drive_backup.dart';
 import 'backup/web_auth.dart';
 import 'data/database.dart';
-import 'pc_access/pc_server.dart';
 import 'platform/db_setup.dart';
 import 'platform/platform.dart';
 import 'platform/window_frame.dart';
 import 'security/app_lock.dart';
 import 'state/app_state.dart';
 import 'sync/drive_sync.dart';
+import 'widgets/sheet_guard.dart';
 
 // Kept here so the listener lives as long as the app.
 AppLifecycleListener? backupLifecycleListener;
@@ -64,9 +64,6 @@ Future<void> main() async {
     );
   }
 
-  // "Use from PC" (Android phone app only): listens while the app is open (if its switch is on), and
-  // keeps running in the background only while a computer is connected.
-  final pc = PcServer.of(state);
   // On screen or not. (onStateChange, because coming back after the screen was
   // closed with Back goes from "detached" straight to "resumed", without onShow.)
   var visible = true;
@@ -77,23 +74,21 @@ Future<void> main() async {
       visible = now;
       if (now) {
         lock.appShown();
-        if (isPhoneApp) pc.appShown();
         if (isWeb) {
           // Web version: a new Drive sign-in first if the old one ran out (see above).
           driveInUse().then((inUse) {
-            if (!inUse || !WebAuth.refreshSilentlyIfNeeded()) sync.appShown();
+            // Not while something typed is not saved yet: leaving the page would lose it.
+            if (!inUse || SheetGuard.anyDirty || !WebAuth.refreshSilentlyIfNeeded()) sync.appShown();
           });
         } else {
           sync.appShown();
         }
       } else {
         lock.appHidden();
-        if (isPhoneApp) pc.appHidden();
         sync.appHidden();
       }
     },
   );
-  if (isPhoneApp) await pc.restore();
   Future.delayed(const Duration(seconds: 2), () => sync.check());
   Future.delayed(const Duration(seconds: 4), () => backup.runIfDue());
 }

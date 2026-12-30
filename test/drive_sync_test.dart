@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/backup/drive_client.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
+import 'package:halal_hisab/import_export/backup_service.dart';
 import 'package:halal_hisab/loans/loan_drafts.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:halal_hisab/sync/drive_sync.dart';
@@ -88,8 +89,7 @@ void main() {
     await databaseFactory.setDatabasesPath(dir.path);
     drive = FakeDrive();
     DriveSync.timers = false;
-    DriveSync.authOverride = ({required bool interactive}) async =>
-        DriveAuthResult(DriveAuthStatus.ok, token: 'token');
+    DriveSync.authOverride = ({required bool interactive}) async => DriveAuthResult(DriveAuthStatus.ok, token: 'token');
     DriveSync.clientOverride = (_) => FakeDriveClient(drive);
   });
 
@@ -196,7 +196,7 @@ void main() {
     await pc.addTxn(entry(b.id!, 999, note: 'typed on pc'));
     var (o, _, counts) = await DriveSync.of(pc).enable();
     expect(o, SyncOutcome.needsChoice);
-    expect(counts, (1, 1));
+    expect(counts, (here: 1, there: 1, same: 0));
     expect(DriveSync.of(pc).enabled, isFalse);
 
     // "Use Drive's data": the computer's own entry goes, the phone is not touched.
@@ -382,8 +382,9 @@ void main() {
   });
 
   test('loans reach the other device: new, paid, edited, deleted and undone', () async {
-    String loans(AppState s) =>
-        ([for (final l in s.loans) '${l.side.name}:${l.name}:${l.amount}:${l.paidAt?.month ?? '-'}']..sort()).join(', ');
+    String loans(AppState s) => ([
+      for (final l in s.loans) '${l.side.name}:${l.name}:${l.amount}:${l.paidAt?.month ?? '-'}',
+    ]..sort()).join(', ');
     Loan loan(LoanSide side, String name, int amount) => Loan(
       side: side,
       name: name,
@@ -486,5 +487,107 @@ void main() {
     expect(after.txns[txns.first.uid]!.del, isTrue);
     expect(jsonDecode(after.encode())['transactions'], hasLength(3));
     await db.db.close();
+  });
+
+  group('trash and sync', () {
+    late AppState phone, pc;
+
+    setUp(() async {
+      phone = await device('phone');
+      final food = await phone.addCategory('Food');
+      for (var i = 1; i <= 3; i++) {
+        await phone.addTxn(entry(food.id!, i * 100, note: 'n$i'));
+      }
+      await DriveSync.of(phone).enable();
+      pc = await device('pc');
+      await DriveSync.of(pc).enable();
+    });
+
+    Future<void> both() async {
+      await DriveSync.of(phone).syncNow();
+      await DriveSync.of(pc).syncNow();
+      await DriveSync.of(phone).syncNow();
+    }
+
+    test('deleted on the phone, restored on the computer: back on both', () async {
+      final all = summary(phone);
+      await phone.deleteTxn(phone.allTransactions.first.id!);
+      await both();
+      expect(summary(pc), summary(phone));
+      expect(pc.allTransactions, hasLength(2));
+      // each device has it in its own trash; the file in Drive carries no trash
+      expect(await pc.db.trash(), hasLength(1));
+      expect(utf8.decode(drive.files.values.single.$2), isNot(contains('trash')));
+
+      await pc.restoreFromTrash(await pc.db.trash());
+      await DriveSync.of(pc).syncNow();
+      await both();
+      expect(summary(phone), all);
+      expect(summary(pc), all);
+      expect(await phone.db.trash(), isEmpty, reason: 'it is not deleted any more');
+    });
+
+    test('a category deleted together with its last entry comes back everywhere', () async {
+      final all = summary(phone);
+      await phone.deleteTxns(phone.allTransactions.map((t) => t.id!));
+      expect(await phone.deleteCategory(phone.categories.single.id!), isTrue);
+      await both();
+      expect((pc.allTransactions.length, pc.categories.length), (0, 0));
+      await phone.restoreFromTrash(await phone.db.trash());
+      await both();
+      expect((summary(phone), summary(pc)), (all, all));
+      expect(pc.categories, hasLength(1));
+    });
+
+    test('"Replace all" and its undo reach the other device', () async {
+      final all = summary(phone);
+      final svc = BackupService(phone);
+      final r = await svc.apply(
+        svc.parse('b.json', '{"app":"halal_hisab","categories":[],"loans":[],"transactions":[]}'),
+        ImportMode.replace,
+      );
+      await both();
+      expect(pc.allTransactions, isEmpty);
+      await svc.undoImport(r.source);
+      await both();
+      expect((summary(phone), summary(pc)), (all, all));
+      expect(await pc.db.trash(), isEmpty);
+    });
+
+    test('a loan deleted on one device, restored on the other', () async {
+      await phone.addLoan(
+        Loan(
+          side: LoanSide.taken,
+          name: 'Karim',
+          amount: 5000,
+          date: DateTime(2026, 1, 10, 12),
+          createdAt: DateTime(2026, 1, 10),
+        ),
+      );
+      await both();
+      await phone.deleteLoan(phone.loans.single.id!);
+      await both();
+      expect(pc.loans, isEmpty);
+      await pc.restoreFromTrash(await pc.db.trash());
+      await DriveSync.of(pc).syncNow();
+      await both();
+      expect((phone.loans.single.name, pc.loans.single.name), ('Karim', 'Karim'));
+    });
+
+    test('moving into Loans, or undoing that, puts nothing in the other trash', () async {
+      final t = phone.allTransactions.first;
+      final m = await phone.moveToLoans(
+        [t],
+        [
+          LoanDrafts([t], categoryName: (_) => 'Food').list.single.toLoan(),
+        ],
+      );
+      await both();
+      expect(await pc.db.trash(), isEmpty);
+      await phone.undoMoveToLoans(m!);
+      await both();
+      expect(await pc.db.trash(), isEmpty);
+      expect(summary(pc), summary(phone));
+    });
   });
 }

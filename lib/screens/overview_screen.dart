@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../backup/drive_screen.dart';
 import '../data/models.dart';
 import '../entry/entry_sheet.dart';
-import '../import_export/backup_screen.dart';
+import '../filters/period.dart';
+import '../import_export/files_screen.dart';
 import '../l10n/lang.dart';
+import '../report/report_renderer.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/category_donut.dart';
 import '../widgets/glass.dart';
@@ -24,8 +28,8 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
   @override
   bool get wantKeepAlive => true;
 
-  void _openCategory(int id) {
-    AppScope.read(context).focusCategory(id);
+  void _openCategory(CategorySlice c) {
+    AppScope.read(context).focusCategory(c.categoryId!, c.type);
     DefaultTabController.of(context).animateTo(1);
   }
 
@@ -51,7 +55,12 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
           ]
         : slices;
     final (centerLabel, centerAmount) = switch (mode) {
-      ChartMode.all => (tr('ব্যালেন্স', 'Balance'), state.balance),
+      ChartMode.all => (
+        state.window.start == null && state.window.end == null
+            ? tr('ব্যালেন্স', 'Balance')
+            : tr('এই সময়ে', 'In this period'),
+        state.balance,
+      ),
       ChartMode.debit => (tr('মোট খরচ', 'Total expense'), debit),
       ChartMode.credit => (tr('মোট আয়', 'Total income'), credit),
     };
@@ -61,7 +70,14 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
       children: [
-        BalanceHero(credit: credit, debit: debit, loans: state.loanBalance, count: state.visible.length),
+        BalanceHero(
+          credit: credit,
+          debit: debit,
+          loans: state.loanBalance,
+          count: state.visible.length,
+          opening: state.opening,
+          window: state.window,
+        ),
         const SizedBox(height: 16),
         if (firstRun)
           const FirstRunCard()
@@ -110,11 +126,11 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
                   const SizedBox(height: 4),
                   if (mode == ChartMode.all) ...[
                     if (expenses.isNotEmpty) _GroupLabel(tr('খরচ', 'Expense'), debit),
-                    for (final s in expenses) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in expenses) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                     if (incomes.isNotEmpty) _GroupLabel(tr('আয়', 'Income'), credit),
-                    for (final s in incomes) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in incomes) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                   ] else
-                    for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                 ],
               ],
             ),
@@ -170,8 +186,8 @@ class FirstRunCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             tr(
-              'প্রথম লেনদেনটা যোগ করুন। ক্যাটাগরি যোগ করার সময়ই বানিয়ে নিতে পারবেন। পুরনো হিসাব থাকলে ইমপোর্ট বা Drive থেকে রিস্টোর করুন।',
-              'Add your first transaction; you can make categories while adding it. Have old records? Import them or restore a Drive backup.',
+              'প্রথম লেনদেনটা যোগ করুন। ক্যাটাগরি যোগ করার সময়ই বানিয়ে নিতে পারবেন। আগে অন্য ফোন বা কম্পিউটারে ব্যবহার করে থাকলে সব Drive থেকে আসবে।',
+              'Add your first transaction; you can make categories while adding it. Used it on another phone or computer? Bring everything from Drive.',
             ),
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45),
           ),
@@ -182,14 +198,25 @@ class FirstRunCard extends StatelessWidget {
             onTap: () => showEntrySheet(context, type: TxType.debit),
           ),
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
-              icon: const Icon(Icons.file_upload_outlined),
-              label: Text(tr('ইমপোর্ট বা রিস্টোর', 'Import or restore'), maxLines: 1, overflow: TextOverflow.ellipsis),
+          for (final (icon, label, page) in [
+            (
+              Icons.cloud_download_outlined,
+              tr('Drive থেকে সব আনুন', 'Bring everything from Drive'),
+              const DriveScreen() as Widget,
             ),
-          ),
+            (Icons.file_upload_outlined, tr('ফাইল থেকে ইমপোর্ট', 'Import a file'), const FilesScreen()),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page)),
+                  icon: Icon(icon),
+                  label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -198,7 +225,20 @@ class FirstRunCard extends StatelessWidget {
 
 /// The big green balance card: balance, income, expense, and the two add buttons.
 class BalanceHero extends StatelessWidget {
-  const BalanceHero({super.key, required this.credit, required this.debit, required this.count, this.loans = 0});
+  const BalanceHero({
+    super.key,
+    required this.credit,
+    required this.debit,
+    required this.count,
+    this.loans = 0,
+    this.opening,
+    this.window = const DateWindow(null, null),
+  });
+
+  /// The balance before the period shown (null = all time, or a filter shows only some entries).
+  /// With it the card shows the balance at the end of the period, and how it got there.
+  final int? opening;
+  final DateWindow window;
   final int credit;
   final int debit;
 
@@ -208,7 +248,8 @@ class BalanceHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final balance = credit - debit + loans;
+    final change = credit - debit + loans;
+    final balance = (opening ?? 0) + change;
     // Small phones (under 700 points tall) get a shorter card, so the chart is still in view.
     final compact = MediaQuery.sizeOf(context).height < 700;
     return Container(
@@ -235,7 +276,7 @@ class BalanceHero extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          tr('ব্যালেন্স', 'Balance'),
+                          opening == null ? tr('ব্যালেন্স', 'Balance') : ReportData.balanceLabel(window),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -298,6 +339,26 @@ class BalanceHero extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (opening != null && window.start != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Column(
+                        children: [
+                          _line(
+                            tr(
+                              'শুরুতে ছিল (${fmtDateLong(window.start!)})',
+                              'At the start (${fmtDateLong(window.start!)})',
+                            ),
+                            formatMoney(opening!, withSymbol: true),
+                          ),
+                          const SizedBox(height: 3),
+                          _line(
+                            tr('এই সময়ে', 'In this period'),
+                            formatMoney(change, withSymbol: true, showPlus: true),
+                          ),
+                        ],
+                      ),
+                    ),
                   SizedBox(height: compact ? 10 : 16),
                   Row(
                     children: [
@@ -356,6 +417,19 @@ class BalanceHero extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _line(String label, String amount) {
+    final style = TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 13.5, fontWeight: FontWeight.w600);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+        ),
+        const SizedBox(width: 8),
+        Text(amount, style: style.copyWith(fontWeight: FontWeight.w700)),
+      ],
     );
   }
 

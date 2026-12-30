@@ -1,7 +1,6 @@
 import '../data/models.dart';
 import '../l10n/lang.dart';
-import '../utils/bn_date.dart';
-import 'period.dart';
+import '../utils/money.dart';
 
 enum TypeFilter {
   both('দুটোই', 'Both'),
@@ -14,63 +13,53 @@ enum TypeFilter {
   String get label => tr(_bn, _en);
 }
 
-/// The 4 parts of the filter dialog, each with its own on/off (like the old app's checkboxes).
+/// What the filter shows: a type, some categories, a search text. A part that is left as it is
+/// filters nothing. (The dates are the period chips' job.)
 /// The filter applies to the chart, the totals and the list.
 class FilterCriteria {
-  const FilterCriteria({
-    this.useDate = false,
-    this.from,
-    this.to,
-    this.useType = false,
-    this.type = TypeFilter.both,
-    this.useCategories = false,
-    this.categoryIds = const {},
-    this.useNote = false,
-    this.note = '',
-  });
+  const FilterCriteria({this.type = TypeFilter.both, this.categoryIds = const {}, this.search = ''});
 
-  final bool useDate;
-  final DateTime? from; // included
-  final DateTime? to; // included
-  final bool useType;
   final TypeFilter type;
-  final bool useCategories;
   final Set<int> categoryIds;
-  final bool useNote;
-  final String note;
+
+  /// Looked for in the note, the category's name and the amount
+  final String search;
 
   static const empty = FilterCriteria();
 
-  bool get dateActive => useDate && (from != null || to != null);
-  bool get typeActive => useType && type != TypeFilter.both;
-  bool get categoriesActive => useCategories && categoryIds.isNotEmpty;
-  bool get noteActive => useNote && note.trim().isNotEmpty;
+  bool get typeActive => type != TypeFilter.both;
+  bool get categoriesActive => categoryIds.isNotEmpty;
+  bool get searchActive => search.trim().isNotEmpty;
+  bool get isEmpty => !typeActive && !categoriesActive && !searchActive;
 
-  /// Some part other than the date is on.
-  bool get nonDateActive => typeActive || categoriesActive || noteActive;
-
-  /// The filter is "empty" when no part is on.
-  bool get isEmpty => !dateActive && !nonDateActive;
-
-  DateWindow get dateWindow =>
-      DateWindow(from == null ? null : dayStart(from!), to == null ? null : DateTime(to!.year, to!.month, to!.day + 1));
-
-  /// Everything except the date (the date is matched together with the period).
-  /// [categoryIds] replaces the chosen ones (the app passes them with their sub-categories).
-  bool matchesNonDate(Txn t, {Set<int>? categoryIds}) {
-    if (typeActive) {
-      if (type == TypeFilter.credit && t.type != TxType.credit) return false;
-      if (type == TypeFilter.debit && t.type != TxType.debit) return false;
-    }
-    if (categoriesActive && !(categoryIds ?? this.categoryIds).contains(t.categoryId)) return false;
-    if (noteActive && !t.note.toLowerCase().contains(note.trim().toLowerCase())) return false;
-    return true;
+  /// A test for each transaction. [categoryIds] replaces the chosen ones (the app passes them with
+  /// their sub-categories); [categoryName] gives the full name of a category.
+  bool Function(Txn) matcher({Set<int>? categoryIds, required String Function(int id) categoryName}) {
+    final ids = categoriesActive ? categoryIds ?? this.categoryIds : null;
+    final q = search.trim().toLowerCase();
+    final amount = _amount(q);
+    final byName = <int, bool>{};
+    bool found(Txn t) =>
+        t.note.toLowerCase().contains(q) ||
+        (byName[t.categoryId] ??= categoryName(t.categoryId).toLowerCase().contains(q)) ||
+        (amount != null && amount(t.amount));
+    return (t) =>
+        (type == TypeFilter.both || (type == TypeFilter.credit) == (t.type == TxType.credit)) &&
+        (ids == null || ids.contains(t.categoryId)) &&
+        (q.isEmpty || found(t));
   }
 
-  /// Text for the banner: "Note: medicine · Expense only"
+  /// "450", "1,250", "৪৫০" or "450.50": "450" also finds 450.50.
+  static bool Function(int)? _amount(String q) {
+    final n = latinDigits(q).replaceAll(RegExp('[, $taka]'), '');
+    if (!RegExp(r'^\d{1,12}(\.\d{0,2})?$').hasMatch(n)) return null;
+    final paisa = (double.parse(n) * 100).round();
+    return n.contains('.') ? (a) => a == paisa : (a) => a ~/ 100 == paisa ~/ 100;
+  }
+
+  /// Text for the banner: "Expense only · Category: Bajar · “rice”"
   String describe(Map<int, String> cats) {
     final parts = <String>[];
-    if (dateActive) parts.add('${tr('তারিখ', 'Date')}: ${dateWindow.describe()}');
     if (typeActive) parts.add(type.label);
     if (categoriesActive) {
       final names = categoryIds.map((id) => cats[id]).whereType<String>().toList();
@@ -80,30 +69,13 @@ class FilterCriteria {
             : tr('${nd(names.length)}টি ক্যাটাগরি', '${names.length} categories'),
       );
     }
-    if (noteActive) parts.add('${tr('নোট', 'Note')}: ${note.trim()}');
+    if (searchActive) parts.add('“${search.trim()}”');
     return parts.join(' · ');
   }
 
-  FilterCriteria copyWith({
-    bool? useDate,
-    DateTime? from,
-    DateTime? to,
-    bool clearDates = false,
-    bool? useType,
-    TypeFilter? type,
-    bool? useCategories,
-    Set<int>? categoryIds,
-    bool? useNote,
-    String? note,
-  }) => FilterCriteria(
-    useDate: useDate ?? this.useDate,
-    from: clearDates ? null : (from ?? this.from),
-    to: clearDates ? null : (to ?? this.to),
-    useType: useType ?? this.useType,
+  FilterCriteria copyWith({TypeFilter? type, Set<int>? categoryIds, String? search}) => FilterCriteria(
     type: type ?? this.type,
-    useCategories: useCategories ?? this.useCategories,
     categoryIds: categoryIds ?? this.categoryIds,
-    useNote: useNote ?? this.useNote,
-    note: note ?? this.note,
+    search: search ?? this.search,
   );
 }

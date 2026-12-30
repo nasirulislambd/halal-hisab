@@ -46,7 +46,7 @@
   </header>
 
   <h1>Privacy Policy</h1>
-  <p class="muted">Effective date: 16 December 2026</p>
+  <p class="muted">Effective date: 30 December 2026</p>
 
   <p>Halal Hisab is a personal, ad-free income and expense tracker made by an independent developer. It comes as an Android app, a Windows app and a web version at <a href="https://halalhisab.mdnasirulislam.com/">halalhisab.mdnasirulislam.com</a> (also reachable at halal-hisab.pages.dev). This policy covers all three. In it, "we" means the developer of Halal Hisab and "you" means the person using it.</p>
 
@@ -88,7 +88,7 @@
 
   <h3>What the app does with this access</h3>
   <ul>
-    <li><strong>Backup:</strong> creates a folder named <code>Halal Hisab Backup</code> in your Drive and saves full backups of your data in it as files named <code>halal_hisab_backup_&lt;date&gt;.json</code>, on the schedule you choose (daily, every 3 days, weekly or monthly). It lists these files so you can restore one, keeps the latest 10, and deletes older backup files that it made itself.</li>
+    <li><strong>Backup:</strong> creates a folder named <code>Halal Hisab Backup</code> in your Drive and saves full backups of your data in it as files named <code>halal_hisab_backup_&lt;date&gt;.json</code>, on the schedule you choose (daily, every 3 days, weekly or monthly). It lists these files so you can restore one, keeps the latest 10 (and older ones that hold much more than the newest), and deletes the other backup files that it made itself.</li>
     <li><strong>Sync:</strong> keeps one file, <code>Halal Hisab Backup/halal_hisab_sync.json</code>, which your phone, your computer and the web version read and update so they all show the same data.</li>
     <li><strong>Account email:</strong> reads the email address of the connected Google account (through the Google Drive API) only to show you which account is connected. It is kept on your device.</li>
   </ul>
@@ -100,14 +100,13 @@
     <li><strong>Windows:</strong> the Google sign-in is saved on your computer, encrypted with Windows' own data protection (DPAPI) for your Windows user only.</li>
     <li><strong>Web version:</strong> a short-lived access token (valid for one hour) is kept in your browser's local storage for this site. Google may set its own cookies on its sign-in page.</li>
   </ul>
-  <p>When you turn off both backup and sync, the app removes its sign-in from your device and asks Google to revoke its access.</p>
+  <p>When you turn off both backup and sync, the app removes its sign-in from that device. Your other devices stay signed in. To take the permission back for all devices, remove Halal Hisab at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
 
   <h3>Google API Services User Data Policy</h3>
   <p>Halal Hisab's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Google user data is used only to provide the backup and sync features you turn on. It is never used for advertising, never sold, never transferred to anyone else, never used to train AI models, and no human reads it.</p>
 
   <h2>4. Other features</h2>
   <ul>
-    <li><strong>Use from PC (Android app):</strong> when you turn it on, the phone app runs a small web page on your own WiFi network so a computer on the same network can open it with a 4-digit code. Your data stays inside your local network and is not sent to the internet. It runs only while you keep it on.</li>
     <li><strong>Import:</strong> CSV, Excel and PDF files you import are read on your device. They are not uploaded anywhere.</li>
     <li><strong>AI prompt for import:</strong> the app can show you a ready-made text (prompt) that you may copy into an AI tool of your own choice to convert a file. The app itself never sends your data to any AI service. If you choose to paste your data into such a service, that service's own privacy policy applies.</li>
     <li><strong>Reports, export and sharing:</strong> PDF, Excel and backup files are made on your device. They only go where you send them yourself, for example through your phone's share menu.</li>
@@ -126,15 +125,13 @@
 
   <h2>7. Android permissions</h2>
   <ul>
-    <li><strong>Internet:</strong> for Google Drive backup and sync, and for Use from PC on your local network.</li>
-    <li><strong>Notifications and foreground service:</strong> to show that Use from PC is running while it is on.</li>
+    <li><strong>Internet:</strong> for Google Drive backup and sync.</li>
     <li><strong>Biometric:</strong> to open the app lock with your fingerprint or face, if you choose.</li>
-    <li><strong>Wake lock:</strong> to keep Use from PC available while it is on.</li>
   </ul>
 
   <h2>8. How to delete your data</h2>
   <ul>
-    <li><strong>Single entries or categories:</strong> delete them inside the app.</li>
+    <li><strong>Single entries or categories:</strong> delete them inside the app. Deleted entries stay in the app's Trash on your device for 30 days so you can restore them; empty the Trash to remove them at once.</li>
     <li><strong>Everything on a device:</strong> uninstall the Android or Windows app, or, for the web version, clear this site's data in your browser settings (on iPhone: Settings &gt; Safari &gt; Advanced &gt; Website Data, or delete the Home Screen app).</li>
     <li><strong>Backups and sync file in Google Drive:</strong> delete the <code>Halal Hisab Backup</code> folder from your Google Drive.</li>
     <li><strong>Google access:</strong> turn off backup and sync in the app, or remove Halal Hisab at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a> at any time.</li>

@@ -1,12 +1,10 @@
 package com.nasirulislam.halal_hisab
 
-import android.Manifest
 import android.annotation.TargetApi
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
@@ -25,12 +23,10 @@ import io.flutter.plugin.common.MethodChannel
  * * Google Drive sign-in for the backup feature (Google Identity Services, "drive.file"
  *   scope: the app can only see files it created itself).
  * * App lock: unlocking with the fingerprint / face or the phone's own screen lock.
- * * "Use from PC": starting and stopping [PcService], which keeps the app running while
- *   the PC connection is on, even after this screen is closed.
  *
  * The Flutter engine is kept in [FlutterEngineCache] and is not destroyed with this
- * screen, so the small PC server inside it keeps running after the app is closed (while
- * [PcService] keeps the process alive).
+ * screen: closing the app with Back lets a Drive sync that is under way finish, and the app
+ * opens again where it was.
  */
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
@@ -57,29 +53,6 @@ class MainActivity : FlutterActivity() {
                 "unlock" -> unlock(call.argument<String>("title") ?: "", call.argument<String>("cancel") ?: "Cancel", result)
                 else -> result.notImplemented()
             }
-        }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PcService.CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "start" -> {
-                    askNotificationPermission()
-                    PcService.start(applicationContext, call.argument<String>("text") ?: "", call.argument<String>("action") ?: "Disconnect")
-                    result.success(null)
-                }
-                "stop" -> {
-                    PcService.stop(applicationContext)
-                    result.success(null)
-                }
-                else -> result.notImplemented()
-            }
-        }
-    }
-
-    /** Android 13+: the "Use from PC is on" notification needs this permission. */
-    private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4713)
         }
     }
 

@@ -9,6 +9,7 @@ import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
+import '../widgets/sheet_guard.dart';
 import '../widgets/undo_snack.dart';
 import 'loan_day.dart';
 import 'move_to_loans_screen.dart';
@@ -112,7 +113,7 @@ Future<bool> confirmAndDeleteLoan(BuildContext context, Loan loan) async {
   if (ok != true) return false;
   final removed = await state.deleteLoan(loan.id!);
   if (removed == null) return false;
-  showUndoSnack(messenger, tr('মুছে ফেলা হয়েছে', 'Deleted'), () => state.restoreLoan(removed));
+  showUndoSnack(messenger, tr('ট্রাশে গেছে', 'Moved to Trash'), () => state.restoreLoan(removed));
   return true;
 }
 
@@ -124,12 +125,16 @@ Future<TxCategory?> pickCategoryForLoans(BuildContext context) => showCategoryPi
 );
 
 /// Sheet to add a loan or edit one.
-Future<void> showLoanSheet(BuildContext context, {LoanSide side = LoanSide.taken, Loan? existing}) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => LoanSheet(initialSide: existing?.side ?? side, existing: existing),
+Future<void> showLoanSheet(BuildContext context, {LoanSide side = LoanSide.taken, Loan? existing}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final saved = await showGuardedSheet<Loan>(
+    context,
+    child: LoanSheet(initialSide: existing?.side ?? side, existing: existing),
+  );
+  if (saved == null) return;
+  showInfoSnack(
+    messenger,
+    '${tr('সেভ হয়েছে', 'Saved')}: ${saved.name} ${formatMoney(saved.amount, withSymbol: true)}',
   );
 }
 
@@ -175,6 +180,19 @@ class _LoanSheetState extends State<LoanSheet> {
     super.dispose();
   }
 
+  /// Something typed or changed would be lost when the sheet closes now.
+  bool get _dirty {
+    if (saving) return false;
+    final l = widget.existing;
+    if (l == null) return [nameCtrl, amountCtrl, noteCtrl].any((c) => c.text.trim().isNotEmpty);
+    return side != l.side ||
+        nameCtrl.text.trim() != l.name.trim() ||
+        evaluateAmount(amountCtrl.text) != l.amount ||
+        noteCtrl.text.trim() != l.note.trim() ||
+        date != l.date ||
+        paidAt != l.paidAt;
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -205,17 +223,17 @@ class _LoanSheetState extends State<LoanSheet> {
     setState(() => saving = true);
     final state = AppScope.read(context);
     final note = noteCtrl.text.trim();
+    final Loan saved;
     if (editing) {
-      await state.updateLoan(
-        widget.existing!.copyWith(side: side, name: name, amount: amount, date: date, note: note, paidAt: paidAt),
-      );
+      saved = widget.existing!.copyWith(side: side, name: name, amount: amount, date: date, note: note, paidAt: paidAt);
+      await state.updateLoan(saved);
     } else {
-      await state.addLoan(
+      saved = await state.addLoan(
         Loan(side: side, name: name, amount: amount!, date: date, note: note, createdAt: DateTime.now()),
       );
       state.loanSide.value = side; // the list shows the side it was added to
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context, saved);
   }
 
   /// Existing entries (a "Lend" category, for example) instead of a new loan.
@@ -235,99 +253,126 @@ class _LoanSheetState extends State<LoanSheet> {
   Widget build(BuildContext context) {
     final preview = hasOperator(amountCtrl.text) ? evaluateAmount(amountCtrl.text) : null;
     final errorStyle = TextStyle(color: AppColors.negative(context), fontWeight: FontWeight.w700);
+    final names = AppScope.of(context).loanNames(nameCtrl.text).take(6);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    editing ? tr('ধার এডিট', 'Edit loan') : tr('নতুন ধার', 'New loan'),
-                    style: Theme.of(context).textTheme.titleLarge,
+      child: SheetGuard(
+        dirty: () => _dirty,
+        editing: editing,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      editing ? tr('ধার এডিট', 'Edit loan') : tr('নতুন ধার', 'New loan'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  if (editing)
+                    IconButton.filledTonal(
+                      tooltip: tr('মুছুন', 'Delete'),
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              LoanSideToggle(selected: side, onChanged: (s) => setState(() => side = s)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameCtrl,
+                focusNode: nameFocus,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                inputFormatters: [LengthLimitingTextInputFormatter(100)],
+                onChanged: (_) => setState(() => nameError = null),
+                decoration: InputDecoration(
+                  labelText: tr('নাম', 'Name'),
+                  hintText: side == LoanSide.taken
+                      ? tr('কার কাছ থেকে নিয়েছেন', 'Who you took it from')
+                      : tr('কাকে দিয়েছেন', 'Who you gave it to'),
+                  prefixIcon: const Icon(Icons.person_outline_rounded),
+                  errorText: nameError,
+                  errorStyle: errorStyle,
+                ),
+              ),
+              // Names of before, so one person is not written in two ways. Only in a new loan.
+              if (!editing && names.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final n in names)
+                        ActionChip(
+                          labelStyle: Theme.of(context).textTheme.labelLarge,
+                          label: Text(n, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          tooltip: n,
+                          onPressed: () {
+                            setState(() {
+                              nameCtrl.text = n;
+                              nameError = null;
+                            });
+                            amountFocus.requestFocus();
+                          },
+                        ),
+                    ],
                   ),
                 ),
-                if (editing)
-                  IconButton.filledTonal(
-                    tooltip: tr('মুছুন', 'Delete'),
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            LoanSideToggle(selected: side, onChanged: (s) => setState(() => side = s)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: nameCtrl,
-              focusNode: nameFocus,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              inputFormatters: [LengthLimitingTextInputFormatter(100)],
-              onChanged: (_) {
-                if (nameError != null) setState(() => nameError = null);
-              },
-              decoration: InputDecoration(
-                labelText: tr('নাম', 'Name'),
-                hintText: side == LoanSide.taken
-                    ? tr('কার কাছ থেকে নিয়েছেন', 'Who you took it from')
-                    : tr('কাকে দিয়েছেন', 'Who you gave it to'),
-                prefixIcon: const Icon(Icons.person_outline_rounded),
-                errorText: nameError,
-                errorStyle: errorStyle,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: amountCtrl,
-              focusNode: amountFocus,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
-              onChanged: (_) => setState(() => amountError = null),
-              onTapOutside: (_) => amountFocus.unfocus(),
-              decoration: InputDecoration(
-                labelText: tr('টাকা', 'Amount'),
-                prefixIcon: const Icon(Icons.payments_outlined),
-                suffixText: preview != null ? '= ${formatMoney(preview, withSymbol: true)}' : taka,
-                errorText: amountError,
-                errorStyle: errorStyle,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _DateRow(
-              label: side == LoanSide.taken ? tr('নেওয়ার তারিখ', 'Date taken') : tr('দেওয়ার তারিখ', 'Date given'),
-              date: date,
-              onTap: _pickDate,
-            ),
-            if (paidAt != null) ...[
               const SizedBox(height: 12),
-              _DateRow(label: tr('শোধের তারিখ', 'Date paid'), date: paidAt!, onTap: _pickPaid),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: noteCtrl,
-              textCapitalization: TextCapitalization.sentences,
-              inputFormatters: [LengthLimitingTextInputFormatter(1000)],
-              onTapOutside: (_) => FocusScope.of(context).unfocus(),
-              decoration: InputDecoration(
-                labelText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
-                prefixIcon: const Icon(Icons.notes_rounded),
+              TextField(
+                controller: amountCtrl,
+                focusNode: amountFocus,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+                onChanged: (_) => setState(() => amountError = null),
+                onTapOutside: (_) => amountFocus.unfocus(),
+                decoration: InputDecoration(
+                  labelText: tr('টাকা', 'Amount'),
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                  suffixText: preview != null ? '= ${formatMoney(preview, withSymbol: true)}' : taka,
+                  errorText: amountError,
+                  errorStyle: errorStyle,
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
-            BigButton(label: tr('সেভ', 'Save'), icon: Icons.check_rounded, onTap: saving ? null : _save),
-            if (!editing && AppScope.of(context).allTransactions.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: _fromCategory,
-                icon: const Icon(Icons.drive_file_move_outline, size: 19),
-                label: Text(tr('পুরনো ক্যাটাগরি থেকে আনুন', 'Bring entries from a category')),
+              const SizedBox(height: 12),
+              _DateRow(
+                label: side == LoanSide.taken ? tr('নেওয়ার তারিখ', 'Date taken') : tr('দেওয়ার তারিখ', 'Date given'),
+                date: date,
+                onTap: _pickDate,
               ),
+              if (paidAt != null) ...[
+                const SizedBox(height: 12),
+                _DateRow(label: tr('শোধের তারিখ', 'Date paid'), date: paidAt!, onTap: _pickPaid),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                textCapitalization: TextCapitalization.sentences,
+                inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                decoration: InputDecoration(
+                  labelText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
+                  prefixIcon: const Icon(Icons.notes_rounded),
+                ),
+              ),
+              const SizedBox(height: 18),
+              BigButton(label: tr('সেভ', 'Save'), icon: Icons.check_rounded, onTap: saving ? null : _save),
+              if (!editing && AppScope.of(context).allTransactions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: _fromCategory,
+                  icon: const Icon(Icons.drive_file_move_outline, size: 19),
+                  label: Text(tr('পুরনো ক্যাটাগরি থেকে আনুন', 'Bring entries from a category')),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

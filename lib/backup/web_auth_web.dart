@@ -18,7 +18,6 @@
 library;
 
 import 'dart:async';
-import 'dart:js_interop';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -157,21 +156,8 @@ class WebAuth {
 
   /// Forgets the sign-in and tells Google to forget the permission.
   static Future<void> signOut() async {
-    final t = _ls.getItem(_kToken);
     for (final k in [_kToken, _kExpires, _kHint, _kSignedIn, _kSilentAt, _kNeedsSignIn, _kState]) {
       _ls.removeItem(k);
-    }
-    if (t == null || t.isEmpty) return;
-    try {
-      // "no-cors": the answer is not needed (and Google's page does not allow reading it).
-      await web.window
-          .fetch(
-            'https://oauth2.googleapis.com/revoke?token=${Uri.encodeQueryComponent(t)}'.toJS,
-            web.RequestInit(method: 'POST', mode: 'no-cors'),
-          )
-          .toDart;
-    } catch (_) {
-      // not important if it fails
     }
   }
 

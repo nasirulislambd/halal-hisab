@@ -10,26 +10,30 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/app.dart';
+import 'package:halal_hisab/backup/drive_backup.dart';
+import 'package:halal_hisab/backup/drive_screen.dart';
 import 'package:halal_hisab/categories/categories_screen.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/entry/entry_sheet.dart';
-import 'package:halal_hisab/import_export/backup_screen.dart';
+import 'package:halal_hisab/filters/filter_sheet.dart';
+import 'package:halal_hisab/filters/period.dart';
+import 'package:halal_hisab/filters/period_bar.dart';
+import 'package:halal_hisab/import_export/files_screen.dart';
 import 'package:halal_hisab/import_export/import_screen.dart';
 import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/loans/loan_sheet.dart';
 import 'package:halal_hisab/loans/move_to_loans_screen.dart';
-import 'package:halal_hisab/pc_access/pc_screen.dart';
-import 'package:halal_hisab/pc_access/pc_server.dart';
 import 'package:halal_hisab/security/app_lock.dart';
 import 'package:halal_hisab/security/lock_screen.dart';
 import 'package:halal_hisab/security/lock_settings.dart';
 import 'package:halal_hisab/report/report_renderer.dart';
 import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/settings/settings_screen.dart';
+import 'package:halal_hisab/settings/trash_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:halal_hisab/sync/drive_sync.dart';
-import 'package:halal_hisab/sync/sync_screen.dart';
 import 'package:halal_hisab/theme/app_theme.dart';
 import 'package:halal_hisab/widgets/app_intro.dart';
 import 'package:path/path.dart' as p;
@@ -280,14 +284,14 @@ void main() {
 
   testWidgets('backup', (tester) async {
     Lang.language = AppLanguage.en;
-    await boot(tester, home: const BackupScreen());
+    await boot(tester, home: const FilesScreen());
     await _shot(tester, '9_backup');
   });
 
   for (final bn in [false, true]) {
     testWidgets('import section with AI prompt ${bn ? 'bn' : 'en'}', (tester) async {
       Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
-      await boot(tester, home: const BackupScreen());
+      await boot(tester, home: const FilesScreen());
       await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
@@ -421,6 +425,165 @@ void main() {
     await _shot(tester, '44_move_dark_bn');
   });
 
+  for (final bn in [false, true]) {
+    testWidgets('trash and unsaved text ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      Lang.bnDigits = bn;
+      final s = bn ? 'bn' : 'en';
+      await boot(tester);
+      await tester.runAsync(() async {
+        await state.deleteLoan(state.loans.last.id!);
+        await state.deleteTxns(state.allTransactions.skip(4).take(2).map((t) => t.id!));
+        await state.deleteTxn(state.allTransactions.first.id!);
+      });
+      await tester.pumpAndSettle();
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.push(MaterialPageRoute<void>(builder: (_) => const TrashScreen()));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      await _shot(tester, '27_trash_$s');
+      nav.pop();
+      await tester.pumpAndSettle();
+      showEntrySheet(tester.element(find.byType(TabBarView)), type: TxType.debit);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '450+50');
+      await tester.binding.handlePopRoute();
+      await _shot(tester, '28_unsaved_$s');
+    });
+  }
+
+  for (final bn in [false, true]) {
+    testWidgets('search, filter, picker, menu, sync strip ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      Lang.bnDigits = bn;
+      final s = bn ? 'bn' : 'en';
+      await boot(tester);
+      final sync = DriveSync.of(state);
+      await tester.runAsync(sync.load);
+      sync
+        ..enabled = true
+        ..last = DateTime.now();
+      final menu = find.byIcon(Icons.more_horiz_rounded);
+      await tester.tap(menu);
+      await _shot(tester, '50_menu_$s');
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.filter_alt_outlined));
+      await _shot(tester, '51_filter_$s');
+      Navigator.pop(tester.element(find.byType(FilterSheet)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'bajar');
+      await _shot(tester, '52_search_$s');
+      state.closeSearch();
+      sync
+        ..problem = SyncOutcome.needsSignIn
+        ..lastError = tr('Google-এ আবার লগইন করতে হবে', 'Please sign in to Google again');
+      state.focusCategory(state.findCategoryByName('Bajar')!.id!, TxType.debit);
+      await _shot(tester, '53_strip_banner_$s');
+      state.selection.value = {for (final t in state.allTransactions.take(3)) t.id!};
+      await _shot(tester, '54_selected_$s');
+      state.clearSelection();
+      showEntrySheet(tester.element(find.byType(TabBarView)), existing: state.allTransactions.first);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await _shot(tester, '55_edit_$s');
+      await tester.tap(find.byIcon(Icons.search_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
+      await _shot(tester, '56_picker_$s');
+      Navigator.pop(tester.element(find.byIcon(Icons.expand_more_rounded).first));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.byType(EntrySheet)));
+      await tester.pumpAndSettle();
+      showLoanSheet(tester.element(find.byType(TabBarView)));
+      await _shot(tester, '57_loan_names_$s');
+    });
+  }
+
+  for (final bn in [false, true]) {
+    testWidgets('balance on a date, drive page ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      Lang.bnDigits = bn;
+      final s = bn ? 'bn' : 'en';
+      await boot(tester);
+      await tester.runAsync(() async {
+        for (final (y, m, taka, type) in [
+          (2024, 11, 60000, TxType.credit),
+          (2025, 3, 21500, TxType.debit),
+          (2025, 9, 85000, TxType.credit),
+          (2026, 2, 47200, TxType.debit),
+        ]) {
+          await state.addTxn(
+            Txn(
+              type: type,
+              amount: taka * 100,
+              dateTime: DateTime(y, m, 5, 11),
+              categoryId: state.findCategoryByName(type == TxType.credit ? 'Fiverr' : 'Bajar')!.id!,
+              note: '',
+              createdAt: DateTime(y, m, 5),
+            ),
+          );
+        }
+      });
+      state.setPeriod(const PeriodSelection(PeriodKind.taxYear));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(PeriodKind.taxYear.label));
+      await _shot(tester, '60_tax_year_$s');
+      final ctx = tester.element(find.byType(TabBarView));
+      showDatesSheet(ctx, PeriodSelection(PeriodKind.custom, customTo: DateTime(2026, 6, 30)));
+      await _shot(tester, '61_dates_$s');
+      Navigator.pop(ctx);
+      await tester.pumpAndSettle();
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.push(MaterialPageRoute<void>(builder: (_) => const ReportScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr('আয়কর বছর', 'Tax year')).last);
+      await _shot(tester, '62_report_$s');
+      await tester.runAsync(() async {
+        final w = state.window;
+        final r = ReportRenderer(
+          ReportData(
+            txns: state.visible,
+            categories: state.categoryById,
+            rangeText: w.describe(),
+            filterText: '',
+            groupByCategory: false,
+            loans: state.loans,
+            window: w,
+            opening: state.opening,
+          ),
+        );
+        File('tool/screens/report_tax_year_$s.pdf').writeAsBytesSync(await r.build());
+      });
+      nav.pop();
+      nav.push(MaterialPageRoute<void>(builder: (_) => const DriveScreen()));
+      await _shot(tester, '63_drive_off_$s');
+      final sync = DriveSync.of(state), backup = DriveBackup.of(state);
+      await tester.runAsync(() async {
+        await sync.load();
+        await backup.load();
+      });
+      sync
+        ..enabled = true
+        ..email = 'you@example.com'
+        ..last = DateTime.now();
+      backup.settings
+        ..enabled = true
+        ..last = DateTime.now().subtract(const Duration(days: 2));
+      nav.pop();
+      await tester.pumpAndSettle();
+      nav.push(MaterialPageRoute<void>(builder: (_) => const DriveScreen()));
+      await _shot(tester, '64_drive_on_$s');
+      nav.pop();
+      nav.push(MaterialPageRoute<void>(builder: (_) => const FilesScreen()));
+      await _shot(tester, '65_files_$s');
+    });
+  }
+
   testWidgets('app lock', (tester) async {
     Lang.language = AppLanguage.en;
     await boot(tester, home: const SettingsScreen());
@@ -441,16 +604,6 @@ void main() {
     await tester.tap(find.text('8'));
     await _shot(tester, '15_lock_screen');
     expect(find.byType(LockSettingsCard), findsNothing);
-  });
-
-  testWidgets('use from pc', (tester) async {
-    Lang.language = AppLanguage.en;
-    await boot(tester, home: const PcScreen());
-    final pc = PcServer.of(state);
-    await tester.runAsync(() => pc.setEnabled(true));
-    await tester.pumpAndSettle();
-    await _shot(tester, '16_use_from_pc');
-    await tester.runAsync(() => pc.setEnabled(false));
   });
 
   // ---------------- the Windows app (wide window) ----------------
@@ -502,6 +655,22 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('windows tax year and first run', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    state.setPeriod(const PeriodSelection(PeriodKind.taxYear, taxYear: 2026));
+    await _shot(tester, '38_windows_tax_year');
+    await tester.runAsync(() async {
+      await state.deleteTxns(state.allTransactions.map((t) => t.id!).toList());
+      for (final l in [...state.loans]) {
+        await state.deleteLoan(l.id!);
+      }
+    });
+    state.setPeriod(const PeriodSelection(PeriodKind.all));
+    await _shot(tester, '39_windows_first_run');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('windows entry', (tester) async {
     Lang.language = AppLanguage.en;
     await bootDesktop(tester);
@@ -514,16 +683,20 @@ void main() {
 
   testWidgets('windows sync screen', (tester) async {
     Lang.language = AppLanguage.en;
-    await bootDesktop(tester, home: const SyncScreen());
+    await bootDesktop(tester, home: const DriveScreen());
     final sync = DriveSync.of(state);
     await tester.runAsync(() async {
       await sync.load();
       sync
         ..enabled = true
-        ..email = 'you@gmail.com'
+        ..email = 'you@example.com'
         ..last = DateTime.now().subtract(const Duration(minutes: 1));
+      await DriveBackup.of(state).load();
+      DriveBackup.of(state).settings
+        ..enabled = true
+        ..last = DateTime.now().subtract(const Duration(days: 2));
     });
-    await tester.pumpWidget(HalalHisabApp(state: state, home: const SyncScreen(), intro: false));
+    await tester.pumpWidget(HalalHisabApp(state: state, home: const DriveScreen(), intro: false));
     await _shot(tester, '33_windows_sync');
     debugDefaultTargetPlatformOverride = null;
   });
@@ -531,13 +704,13 @@ void main() {
   testWidgets('phone sync screen', (tester) async {
     Lang.language = AppLanguage.bn;
     Lang.bnDigits = true;
-    await boot(tester, home: const SyncScreen());
+    await boot(tester, home: const DriveScreen());
     await _shot(tester, '34_phone_sync_bn');
   });
 
   testWidgets('windows backup', (tester) async {
     Lang.language = AppLanguage.en;
-    await bootDesktop(tester, home: const BackupScreen());
+    await bootDesktop(tester, home: const FilesScreen());
     await _shot(tester, '35_windows_backup');
     debugDefaultTargetPlatformOverride = null;
   });
