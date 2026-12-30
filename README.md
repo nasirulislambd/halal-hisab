@@ -101,16 +101,16 @@ deleted on one appears on the other, within about a minute while both are online
   made a sub-category of another (its transactions go with it), a sub-category can become a
   main category again, and any category can be merged into another. The chart and the
   filter count a main category together with its sub-categories.
+* The most used categories come first when adding an entry (recent use counts more).
+* Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
+  (date, type, category, note text) with an on/off switch.
+* Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Loans** tab: money taken and given, each with a name, date and note. Tick a loan when it is
   paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
   they were taken or given and the other way round on the day they were paid, and never as income
   or expense. They are part of sync, the JSON backup and the PDF / Excel report (not the CSV).
   Once there is a loan, every synced device needs a version with loans; an older one asks for an
   update instead of syncing.
-* The most used categories come first when adding an entry (recent use counts more).
-* Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
-  (date, type, category, note text) with an on/off switch.
-* Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
