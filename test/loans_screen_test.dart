@@ -41,13 +41,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Taps something that writes to the database, and waits for it.
+  /// Taps something that writes to the database, and waits until the app has the change
+  /// (however long the computer takes).
   Future<void> tapAndSave(WidgetTester tester, Finder f) async {
+    var saved = false;
+    void onChange() => saved = true;
+    state.addListener(onChange);
     await tester.tap(f);
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < 1000 && !saved; i++) {
       await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     }
+    state.removeListener(onChange);
+    expect(saved, isTrue, reason: 'nothing was saved');
     await tester.pumpAndSettle();
   }
 
