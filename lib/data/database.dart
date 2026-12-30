@@ -307,6 +307,27 @@ class AppDatabase {
     _touched();
   }
 
+  /// "Undo" for a merge: [cats] (main ones first) come back with their old ids and uids, and the
+  /// transactions in [txnToCategory] go back into them.
+  Future<void> undoMerge(List<TxCategory> cats, Map<int, int> txnToCategory) async {
+    await _write((t) async {
+      final now = _now();
+      for (final c in cats) {
+        final row = {...c.toDb(), 'updated_at': now};
+        final n = await t.update('categories', {...row}..remove('uid'), where: 'id = ?', whereArgs: [c.id]);
+        if (n > 0) continue;
+        await _notDeleted(t, c.uid);
+        await t.insert('categories', {...row, 'id': c.id});
+      }
+      final batch = t.batch();
+      txnToCategory.forEach((txnId, catId) {
+        batch.update('transactions', {'category_id': catId, 'updated_at': now}, where: 'id = ?', whereArgs: [txnId]);
+      });
+      await batch.commit(noResult: true);
+    });
+    _touched();
+  }
+
   /// Makes [id] a sub-category of [parentId] (null = main category). Its own sub-categories,
   /// if any, move under [parentId] too, so there is only ever one level.
   Future<void> setParent(int id, int? parentId) async {

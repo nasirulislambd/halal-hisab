@@ -14,10 +14,12 @@ import 'package:halal_hisab/categories/categories_screen.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/entry/entry_sheet.dart';
+import 'package:halal_hisab/filters/filter_sheet.dart';
 import 'package:halal_hisab/import_export/backup_screen.dart';
 import 'package:halal_hisab/import_export/import_screen.dart';
 import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/loans/loan_sheet.dart';
 import 'package:halal_hisab/loans/move_to_loans_screen.dart';
 import 'package:halal_hisab/security/app_lock.dart';
 import 'package:halal_hisab/security/lock_screen.dart';
@@ -446,6 +448,56 @@ void main() {
       await tester.enterText(find.byType(TextField).first, '450+50');
       await tester.binding.handlePopRoute();
       await _shot(tester, '28_unsaved_$s');
+    });
+  }
+
+  for (final bn in [false, true]) {
+    testWidgets('search, filter, picker, menu, sync strip ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      Lang.bnDigits = bn;
+      final s = bn ? 'bn' : 'en';
+      await boot(tester);
+      final sync = DriveSync.of(state);
+      await tester.runAsync(sync.load);
+      sync
+        ..enabled = true
+        ..last = DateTime.now();
+      final menu = find.byIcon(Icons.more_horiz_rounded);
+      await tester.tap(menu);
+      await _shot(tester, '50_menu_$s');
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.filter_alt_outlined));
+      await _shot(tester, '51_filter_$s');
+      Navigator.pop(tester.element(find.byType(FilterSheet)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'bajar');
+      await _shot(tester, '52_search_$s');
+      state.closeSearch();
+      sync
+        ..problem = SyncOutcome.needsSignIn
+        ..lastError = tr('Google-এ আবার লগইন করতে হবে', 'Please sign in to Google again');
+      state.focusCategory(state.findCategoryByName('Bajar')!.id!, TxType.debit);
+      await _shot(tester, '53_strip_banner_$s');
+      state.selection.value = {for (final t in state.allTransactions.take(3)) t.id!};
+      await _shot(tester, '54_selected_$s');
+      state.clearSelection();
+      showEntrySheet(tester.element(find.byType(TabBarView)), existing: state.allTransactions.first);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await _shot(tester, '55_edit_$s');
+      await tester.tap(find.byIcon(Icons.search_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.expand_more_rounded).first);
+      await _shot(tester, '56_picker_$s');
+      Navigator.pop(tester.element(find.byIcon(Icons.expand_more_rounded).first));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.byType(EntrySheet)));
+      await tester.pumpAndSettle();
+      showLoanSheet(tester.element(find.byType(TabBarView)));
+      await _shot(tester, '57_loan_names_$s');
     });
   }
 

@@ -1,10 +1,11 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../categories/category_tree.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../widgets/glass.dart';
-import '../utils/bn_date.dart';
 import 'filter_criteria.dart';
 
 /// On a phone the filter comes up from the bottom; on a wide window (the Windows app, a tablet)
@@ -49,7 +50,7 @@ Future<void> showFilterSheet(BuildContext context) {
   );
 }
 
-/// The 4 parts of the filter: date, type, category, note. Each can be turned on or off.
+/// The filter: income or expense, and categories. (Dates are the period chips, words the search box.)
 class FilterSheet extends StatefulWidget {
   const FilterSheet({super.key, this.panel = false});
 
@@ -61,40 +62,17 @@ class FilterSheet extends StatefulWidget {
 }
 
 class _FilterSheetState extends State<FilterSheet> {
-  late FilterCriteria f;
-  late final TextEditingController noteCtrl;
+  late FilterCriteria f = AppScope.read(context).filter;
   final catSearch = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    f = AppScope.read(context).filter;
-    noteCtrl = TextEditingController(text: f.note);
-  }
-
-  @override
   void dispose() {
-    noteCtrl.dispose();
     catSearch.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDate(bool isFrom) async {
-    final now = DateTime.now();
-    final init = (isFrom ? f.from : f.to) ?? now;
-    final d = await showDatePicker(
-      context: context,
-      initialDate: init,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(now.year + 5),
-    );
-    if (d == null) return;
-    setState(() => f = isFrom ? f.copyWith(from: d, useDate: true) : f.copyWith(to: d, useDate: true));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
     final text = Theme.of(context).textTheme;
 
     Widget body(ScrollController? scroll) => Column(
@@ -105,10 +83,7 @@ class _FilterSheetState extends State<FilterSheet> {
             children: [
               Expanded(child: Text(tr('ফিল্টার', 'Filter'), style: text.titleLarge)),
               TextButton(
-                onPressed: () => setState(() {
-                  f = FilterCriteria.empty;
-                  noteCtrl.clear();
-                }),
+                onPressed: f.isEmpty ? null : () => setState(() => f = FilterCriteria.empty),
                 child: Text(tr('সব মুছুন', 'Clear all')),
               ),
               if (widget.panel)
@@ -125,58 +100,25 @@ class _FilterSheetState extends State<FilterSheet> {
             controller: scroll,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             children: [
-              // 1. Date
-              _section(
-                title: tr('তারিখ', 'Date'),
-                subtitle: tr(
-                  'চালু থাকলে উপরের পিরিয়ডের বদলে এই তারিখ চলবে',
-                  'When on, these dates replace the period above',
-                ),
-                value: f.useDate,
-                onChanged: (v) => setState(() => f = f.copyWith(useDate: v)),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDate(true),
-                        icon: const Icon(Icons.event, size: 18),
-                        label: Text(f.from == null ? tr('থেকে', 'From') : fmtDate(f.from!)),
-                      ),
-                    ),
-                    const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–')),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDate(false),
-                        icon: const Icon(Icons.event, size: 18),
-                        label: Text(f.to == null ? tr('পর্যন্ত', 'To') : fmtDate(f.to!)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // 2. Type
               _section(
                 title: tr('আয় / খরচ', 'Income / expense'),
-                value: f.useType,
-                onChanged: (v) => setState(() => f = f.copyWith(useType: v)),
                 child: SizedBox(
                   width: double.infinity,
                   child: PillToggle<TypeFilter>(
                     values: TypeFilter.values,
                     selected: f.type,
                     label: (t) => t.label,
-                    onChanged: (t) => setState(() => f = f.copyWith(type: t, useType: true)),
+                    onChanged: (t) => setState(() => f = f.copyWith(type: t)),
                   ),
                 ),
               ),
-              // 3. Category
               _section(
                 title: tr('ক্যাটাগরি', 'Category'),
-                subtitle: f.categoryIds.isEmpty
-                    ? null
+                // Nothing chosen = all of them
+                info: f.categoryIds.isEmpty
+                    ? tr('সব', 'All')
                     : tr('${nd(f.categoryIds.length)}টি বাছাই করা', '${f.categoryIds.length} selected'),
-                value: f.useCategories,
-                onChanged: (v) => setState(() => f = f.copyWith(useCategories: v)),
+                onClear: f.categoryIds.isEmpty ? null : () => setState(() => f = f.copyWith(categoryIds: {})),
                 child: Column(
                   children: [
                     TextField(
@@ -188,50 +130,32 @@ class _FilterSheetState extends State<FilterSheet> {
                         isDense: true,
                       ),
                     ),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => setState(
-                            () => f = f.copyWith(
-                              useCategories: true,
+                    if (catSearch.text.trim().isEmpty)
+                      const SizedBox(height: 4)
+                    else
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () => setState(() {
+                            final state = AppScope.read(context);
+                            f = f.copyWith(
                               categoryIds: selectGroups(state, f.categoryIds, categoryGroups(state, catSearch.text)),
-                            ),
-                          ),
-                          child: Text(tr('সব বাছুন', 'Select all')),
+                            );
+                          }),
+                          child: Text(tr('যা পাওয়া গেল সব বাছুন', 'Select all found')),
                         ),
-                        TextButton(
-                          onPressed: () => setState(() => f = f.copyWith(categoryIds: {})),
-                          child: Text(tr('কোনোটাই না', 'None')),
-                        ),
-                      ],
-                    ),
+                      ),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 280),
+                      constraints: BoxConstraints(maxHeight: max(280, MediaQuery.sizeOf(context).height * 0.42)),
                       child: CategoryTree(
                         query: catSearch.text,
                         dense: true,
                         shrinkWrap: true,
                         selected: f.categoryIds,
-                        onChanged: (s) => setState(() => f = f.copyWith(categoryIds: s, useCategories: true)),
+                        onChanged: (s) => setState(() => f = f.copyWith(categoryIds: s)),
                       ),
                     ),
                   ],
-                ),
-              ),
-              // 4. Note
-              _section(
-                title: tr('নোট', 'Note'),
-                subtitle: tr('বড়/ছোট হাতের অক্ষর আলাদা ধরে না', 'Not case sensitive'),
-                value: f.useNote,
-                onChanged: (v) => setState(() => f = f.copyWith(useNote: v)),
-                child: TextField(
-                  controller: noteCtrl,
-                  onChanged: (v) => setState(() => f = f.copyWith(note: v, useNote: true)),
-                  decoration: InputDecoration(
-                    hintText: tr('যেমন: medicine', 'e.g. medicine'),
-                    prefixIcon: const Icon(Icons.notes_rounded),
-                    isDense: true,
-                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -279,38 +203,40 @@ class _FilterSheetState extends State<FilterSheet> {
     );
   }
 
-  Widget _section({
-    required String title,
-    String? subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    required Widget child,
-  }) {
+  Widget _section({required String title, String? info, VoidCallback? onClear, required Widget child}) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: SoftCard(
-        padding: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CheckboxListTile(
-                value: value,
-                onChanged: (v) => onChanged(v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: subtitle == null ? null : Text(subtitle),
-                contentPadding: EdgeInsets.zero,
+        padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      info ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                  if (onClear != null)
+                    IconButton(
+                      tooltip: tr('বাছাই মুছুন', 'Clear the selection'),
+                      onPressed: onClear,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                ],
               ),
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 150),
-                // Not greyed out like a disabled control: using it switches the part on.
-                opacity: value ? 1 : 0.82,
-                child: Padding(padding: const EdgeInsets.only(left: 12), child: child),
-              ),
-            ],
-          ),
+            ),
+            child,
+          ],
         ),
       ),
     );

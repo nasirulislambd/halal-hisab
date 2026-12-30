@@ -105,9 +105,9 @@ void main() {
     expect(slices.map((x) => (x.name, x.amount)), [('Food', 500), ('Transport', 180)]);
 
     // Filtering on the main category includes its sub-categories
-    s.focusCategory(transport.id!);
+    s.focusCategory(transport.id!, TxType.debit);
     expect(s.visible.length, 3);
-    s.setFilter(FilterCriteria(useCategories: true, categoryIds: {rickshaw.id!}));
+    s.setFilter(FilterCriteria(categoryIds: {rickshaw.id!}));
     expect(s.visible.single.amount, 50);
     expect(s.filter.describe(s.categoryLabels), 'Category: Transport › Rickshaw');
     await s.db.db.close();

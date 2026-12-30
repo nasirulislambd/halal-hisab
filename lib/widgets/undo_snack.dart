@@ -18,7 +18,7 @@ void showUndoSnack(ScaffoldMessengerState messenger, String message, VoidCallbac
       content: Text(message),
       duration: Duration(seconds: seconds),
       persist: false,
-      action: SnackBarAction(label: tr('আনডু', 'Undo'), onPressed: onUndo),
+      action: SnackBarAction(label: tr('ফেরত নিন', 'Undo'), onPressed: onUndo),
     ),
   );
 }

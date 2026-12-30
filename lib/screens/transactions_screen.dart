@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../categories/category_dialogs.dart';
 import '../data/models.dart';
 import '../entry/entry_sheet.dart';
+import '../filters/period.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -289,6 +290,7 @@ class _TxnTile extends StatelessWidget {
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
       items: [
         PopupMenuItem(value: 'edit', child: Text(tr('এডিট', 'Edit'))),
+        PopupMenuItem(value: 'again', child: Text(tr('আবার যোগ করুন', 'Add again'))),
         PopupMenuItem(value: 'select', child: Text(selected ? tr('বাছাই বাদ', 'Unselect') : tr('বাছাই', 'Select'))),
         PopupMenuItem(value: 'move', child: Text(tr('অন্য ক্যাটাগরিতে সরান…', 'Move to category…'))),
         PopupMenuItem(value: 'delete', child: Text(tr('মুছুন…', 'Delete…'))),
@@ -298,6 +300,8 @@ class _TxnTile extends StatelessWidget {
     switch (v) {
       case 'edit':
         showEntrySheet(context, existing: txn);
+      case 'again':
+        showEntrySheet(context, type: txn.type, like: txn);
       case 'select':
         state.toggleSelected(txn.id!);
       case 'move':
@@ -359,6 +363,8 @@ class _Empty extends StatelessWidget {
     if (state.loaded && state.allTransactions.isEmpty) {
       return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: const [FirstRunCard()]);
     }
+    // A search or a filter looks only in the period that is chosen: say what is outside it.
+    final elsewhere = state.filterActive ? state.countWith(state.filter, anyDate: true) : 0;
     // The side-by-side layout (computer) has no + at the bottom, so it gets its own buttons.
     final wide = MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom;
     return Center(
@@ -376,13 +382,23 @@ class _Empty extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               state.filterActive
-                  ? tr('ফিল্টারের সাথে মেলে এমন কোনো লেনদেন নেই', 'No transactions match the filter')
+                  ? state.period.kind == PeriodKind.all
+                        ? tr('মেলে এমন কোনো লেনদেন নেই', 'No matching transactions')
+                        : tr('এই সময়ে মেলে এমন কোনো লেনদেন নেই', 'No matching transactions in this period')
                   : tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
             ),
             const SizedBox(height: 4),
-            if (wide) ...[
+            if (elsewhere > 0) ...[
+              const SizedBox(height: 8),
+              FilledButton.tonal(
+                onPressed: () => state.setPeriod(const PeriodSelection(PeriodKind.all)),
+                child: Text(tr('অন্য সময়ে ${nd(elsewhere)}টি আছে, দেখুন', 'Show $elsewhere from other dates')),
+              ),
+            ] else if (state.filterActive)
+              const SizedBox.shrink()
+            else if (wide) ...[
               const SizedBox(height: 12),
               Wrap(
                 spacing: 10,

@@ -57,7 +57,10 @@ void main() {
 
   test('an entry added on one device into a category merged away on the other follows the merge', () {
     final phone = SyncSnapshot(
-      cats: {'old': cat('old', 'Bajar', 20, del: true, into: 'new'), 'new': cat('new', 'Groceries', 1)},
+      cats: {
+        'old': cat('old', 'Bajar', 20, del: true, into: 'new'),
+        'new': cat('new', 'Groceries', 1),
+      },
     );
     final pc = SyncSnapshot(
       cats: {'old': cat('old', 'Bajar', 1), 'new': cat('new', 'Groceries', 1)},
@@ -95,7 +98,10 @@ void main() {
   test('encode / decode round trip, and bad records are skipped', () {
     final s = SyncSnapshot(
       cats: {'c': cat('c', 'Food', 3, parent: null)},
-      txns: {'t': txn('t', 'c', 4, note: 'rice'), 'd': SyncTxn.deleted('d', 9)},
+      txns: {
+        't': txn('t', 'c', 4, note: 'rice'),
+        'd': SyncTxn.deleted('d', 9),
+      },
     );
     final back = SyncSnapshot.decode(s.encode(by: 'phone'));
     expect(back.canonical, s.canonical);
@@ -106,7 +112,10 @@ void main() {
     );
     expect(bad.cats, isEmpty);
     expect(bad.txns, isEmpty);
-    expect(() => SyncSnapshot.decode('{"format":"halal-hisab-sync","version":99}'), throwsA(isA<SyncFormatException>()));
+    expect(
+      () => SyncSnapshot.decode('{"format":"halal-hisab-sync","version":99}'),
+      throwsA(isA<SyncFormatException>()),
+    );
     expect(() => SyncSnapshot.decode('not json'), throwsA(isA<SyncFormatException>()));
   });
 

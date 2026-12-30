@@ -35,7 +35,7 @@ The `-portable.zip` file is the same app without installing: unzip it anywhere a
 `HalalHisab.exe`. Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit.
 
 On a computer the app shows Overview and Transactions side by side. Shortcuts: **Ctrl+E**
-new expense, **Ctrl+I** new income, **Ctrl+F** filter, **Esc** ends selecting. Reports and
+new expense, **Ctrl+I** new income, **Ctrl+F** filter, **Esc** ends selecting or searching. Reports and
 backups are saved as files (with an **Open** button) instead of shared. The app lock can
 use **Windows Hello** (face, fingerprint or the Windows PIN).
 
@@ -87,6 +87,8 @@ deleted on one appears on the other, within about a minute while both are online
 * Turning sync on never deletes anything on the other devices. After the first sync, a delete on
   one device is a delete on all of them.
 * A device with a wrong clock does not lose its changes, and a cut-off upload is sent again.
+* The bottom of the ⋯ menu shows the date and time of the last sync. When sync has stopped and
+  needs you (signing in again, an update), a strip under the header says why, with a button.
 * It works offline: changes wait and are sent when the internet is back. The Windows app sends
   waiting changes before it closes.
 * App lock, language, theme and backup settings stay separate on each device.
@@ -96,19 +98,23 @@ deleted on one appears on the other, within about a minute while both are online
 ## Features
 
 * Overview with balance, income, expense and a donut chart by category.
-  Tap a slice to see its amount; tap the popup to see its entries.
+  Tap a slice to see its amount; tap the popup, or a row of the list, to see its entries (only the
+  expenses or only the income). Back shows the whole Overview again.
 * Transaction list grouped by day. No swipe-to-delete; deleting always asks first, and the
   Undo bar closes by itself after a few seconds.
 * **Select many transactions** (long press, then tap more) and move them all to another
-  category or sub-category (existing or new), or delete them, with Undo.
+  category or sub-category (existing or new), or delete them, with Undo. The bar shows their total.
+* **Search** in the note, the category and the amount: the search button on a phone, the box at the
+  top on a computer. It looks in the chosen period and says how many there are on other dates.
+* **Add again** on an entry: a new one of today with the same amount, category and note.
 * **Sub-categories** (optional, one level): e.g. Transport › Rickshaw. A main category can be
   made a sub-category of another (its transactions go with it), a sub-category can become a
-  main category again, and any category can be merged into another. The chart and the
-  filter count a main category together with its sub-categories. In the filter and the report
-  the arrow next to a main category opens its sub-categories, to pick just one of them.
+  main category again, and any category can be merged into another (with Undo). The chart and the
+  filter count a main category together with its sub-categories. In the filter, the report
+  and the category picker the arrow next to a main category opens its sub-categories, to pick just one of them.
 * The most used categories come first when adding an entry (recent use counts more).
 * Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
-  (date, type, category, note text) with an on/off switch.
+  (income or expense, categories). A banner shows what is filtered, with × to clear it.
 * Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Loans** tab: money taken and given, each with a name, date and note. Tick a loan when it is
   paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
@@ -316,13 +322,13 @@ data, plus sample PDFs, into `tool/screens/`.
 | `theme/` | Brand colours (green, lime, yellow, black and white; `app_colors.dart`) and light/dark themes (`app_theme.dart`). Fonts in `assets/fonts/` (Inter + Hind Siliguri, Montserrat for the app name). Logo in `assets/brand/` |
 | `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`). The app starts with no categories; everyone makes their own |
 | `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
-| `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
+| `filters/` | Period chips, filter sheet, filter banner. The first day of the week is set in `period.dart` |
 | `loans/` | The Loans tab, its add / edit sheet, and "Move to Loans" for the entries of a category |
 | `screens/` | `home_screen.dart` (three tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management, the category picker and the checklist with arrows (filter, report) |
 | `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
-| `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) |
+| `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) and the strip that tells when it has stopped (`sync_strip.dart`) |
 | `platform/` | `isDesktop` / `isWeb`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |
 | `import_export/` | JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |

@@ -24,8 +24,8 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
   @override
   bool get wantKeepAlive => true;
 
-  void _openCategory(int id) {
-    AppScope.read(context).focusCategory(id);
+  void _openCategory(CategorySlice c) {
+    AppScope.read(context).focusCategory(c.categoryId!, c.type);
     DefaultTabController.of(context).animateTo(1);
   }
 
@@ -110,11 +110,11 @@ class _OverviewScreenState extends State<OverviewScreen> with AutomaticKeepAlive
                   const SizedBox(height: 4),
                   if (mode == ChartMode.all) ...[
                     if (expenses.isNotEmpty) _GroupLabel(tr('খরচ', 'Expense'), debit),
-                    for (final s in expenses) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in expenses) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                     if (incomes.isNotEmpty) _GroupLabel(tr('আয়', 'Income'), credit),
-                    for (final s in incomes) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in incomes) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                   ] else
-                    for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s.categoryId!)),
+                    for (final s in slices) _SliceRow(slice: s, onTap: () => _openCategory(s)),
                 ],
               ],
             ),

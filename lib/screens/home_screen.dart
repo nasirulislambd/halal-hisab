@@ -19,8 +19,11 @@ import '../settings/settings_screen.dart';
 import '../state/app_state.dart';
 import '../sync/drive_sync.dart';
 import '../sync/sync_screen.dart';
+import '../sync/sync_strip.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../utils/bn_date.dart';
+import '../utils/money.dart';
 import '../widgets/glass.dart';
 import '../widgets/install_banner.dart';
 import '../widgets/undo_snack.dart';
@@ -70,6 +73,7 @@ class HomeScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       const _Header(),
+                      const SyncStrip(),
                       if (!state.loaded) const LinearProgressIndicator(),
                       // The Loans tab has its own All / Unpaid / Paid instead of the period.
                       // (Side by side, the period still belongs to the Overview next to it.)
@@ -119,7 +123,7 @@ class HomeScreen extends StatelessWidget {
                   child: _MaxWidth(
                     enabled: !wide,
                     child: sel.isNotEmpty
-                        ? _SelectionDock(count: sel.length)
+                        ? _SelectionDock(selected: sel)
                         // The wide layout has the Overview's own Add expense / Add income buttons.
                         : wide
                         ? const SizedBox.shrink()
@@ -139,8 +143,11 @@ class _PeriodAndFilter extends StatelessWidget {
   const _PeriodAndFilter();
 
   @override
-  Widget build(BuildContext context) =>
-      const Column(mainAxisSize: MainAxisSize.min, children: [PeriodBar(), FilterBanner()]);
+  Widget build(BuildContext context) => const Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [PeriodBar(), FilterBanner()],
+  );
 }
 
 /// Folds [child] away while the phone layout moves to the Loans tab (it follows the finger).
@@ -229,7 +236,10 @@ class _Shortcuts extends StatelessWidget {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
           if (onTop()) showFilterSheet(context);
         },
-        const SingleActivator(LogicalKeyboardKey.escape): () => AppScope.read(context).clearSelection(),
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          final state = AppScope.read(context);
+          state.selection.value.isEmpty ? state.closeSearch() : state.clearSelection();
+        },
       },
       child: Focus(autofocus: true, child: child),
     );
@@ -237,7 +247,8 @@ class _Shortcuts extends StatelessWidget {
 }
 
 /// Switching tabs closes the Undo bar and ends selecting.
-/// Back: first ends selecting, then goes from Transactions or Loans to Overview; only on
+/// Back: first ends selecting, then closes the search, then goes from Transactions or Loans to
+/// Overview (which shows again what it showed before a category was opened from it); only on
 /// Overview does Back close the app.
 class _SelectionAndTabs extends StatefulWidget {
   const _SelectionAndTabs({required this.state, required this.child});
@@ -292,20 +303,27 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
   void _onTab() {
     if (_tabs!.indexIsChanging) return;
     appMessengerKey.currentState?.hideCurrentSnackBar();
-    if (_tabs!.index != HomeScreen.transactionsTab) widget.state.clearSelection();
+    if (_tabs!.index != HomeScreen.transactionsTab) {
+      widget.state.clearSelection();
+      widget.state.closeSearch();
+    }
+    if (_tabs!.index == HomeScreen.overviewTab) widget.state.endFocus();
     if (_tabs!.index != _index) setState(() => _index = _tabs!.index);
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Set<int>>(
-      valueListenable: widget.state.selection,
-      builder: (context, sel, child) => PopScope(
-        canPop: sel.isEmpty && _index == 0,
+    final state = widget.state;
+    return ListenableBuilder(
+      listenable: Listenable.merge([state.selection, state.searching]),
+      builder: (context, child) => PopScope(
+        canPop: state.selection.value.isEmpty && !state.searching.value && _index == 0,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          if (sel.isNotEmpty) {
-            widget.state.clearSelection();
+          if (state.selection.value.isNotEmpty) {
+            state.clearSelection();
+          } else if (state.searching.value) {
+            state.closeSearch();
           } else {
             _tabs?.animateTo(0);
           }
@@ -319,17 +337,21 @@ class _SelectionAndTabsState extends State<_SelectionAndTabs> {
 
 /// Takes the dock's place while transactions are selected.
 class _SelectionDock extends StatelessWidget {
-  const _SelectionDock({required this.count});
-  final int count;
+  const _SelectionDock({required this.selected});
+  final Set<int> selected;
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.read(context);
+    final state = AppScope.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
+    final count = selected.length;
+    final sum = state.allTransactions.where((t) => selected.contains(t.id)).fold(0, (s, t) => s + t.signedAmount);
+    // A narrow phone or large letters: no room for the word on the button.
+    final tight = MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) < 330;
     Widget action(IconData icon, String label, VoidCallback onTap, {bool strong = false}) => Padding(
       padding: const EdgeInsets.only(left: 4),
-      child: strong
+      child: strong && !tight
           ? FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: dark ? AppColors.limeGreen : AppColors.deepGreen,
@@ -341,6 +363,8 @@ class _SelectionDock extends StatelessWidget {
               icon: Icon(icon, size: 19),
               label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
             )
+          : strong
+          ? IconButton.filled(tooltip: label, onPressed: onTap, icon: Icon(icon))
           : IconButton(tooltip: label, onPressed: onTap, icon: Icon(icon)),
     );
     return SafeArea(
@@ -373,11 +397,24 @@ class _SelectionDock extends StatelessWidget {
                     icon: const Icon(Icons.close_rounded),
                   ),
                   Expanded(
-                    child: Text(
-                      tr('${nd(count)}টি বাছাই', '$count selected'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: scheme.onSurface),
+                    // Two lines in a bar of fixed height: with a large phone font they shrink to fit.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            formatMoney(sum, withSymbol: true, showPlus: true),
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: scheme.onSurface),
+                          ),
+                          Text(
+                            tr('${nd(count)}টি বাছাই', '$count selected'),
+                            style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   action(Icons.select_all_rounded, tr('সব বাছুন', 'Select all'), state.selectAllVisible),
@@ -404,7 +441,6 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final scheme = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= HomeScreen.wideFrom;
     final filterButton = Padding(
       padding: const EdgeInsets.only(right: 10),
@@ -415,6 +451,15 @@ class _Header extends StatelessWidget {
         onTap: () => showFilterSheet(context),
       ),
     );
+    if (wide) return _bar(context, state, wide, filterButton);
+    return ValueListenableBuilder(
+      valueListenable: state.searching,
+      builder: (context, searching, _) => searching ? const _SearchBar() : _bar(context, state, wide, filterButton),
+    );
+  }
+
+  Widget _bar(BuildContext context, AppState state, bool wide, Widget filterButton) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 10, 14, 4),
       child: Row(
@@ -425,23 +470,41 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: 11),
           Expanded(
-            child: Text(
-              tr('হালাল হিসাব', 'Halal Hisab'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: AppTheme.brandFont,
-                fontFamilyFallback: AppTheme.fontFallback,
-                fontSize: 23,
-                height: 1.2,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.2,
-                color: scheme.onSurface,
+            // On a small phone the name gets a little smaller instead of being cut off.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                tr('হালাল হিসাব', 'Halal Hisab'),
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: AppTheme.brandFont,
+                  fontFamilyFallback: AppTheme.fontFallback,
+                  fontSize: 23,
+                  height: 1.2,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                  color: scheme.onSurface,
+                ),
               ),
             ),
           ),
-          if (wide) const _HeaderSearch(),
-          const _SyncBadge(),
+          // A phone has room for three buttons: there the menu shows the sync state, and a strip
+          // under the header tells when sync has stopped.
+          if (wide) ...const [_HeaderSearch(), _SyncBadge()] else
+            _AwayFromLoans(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: GlassIconButton(
+                  icon: Icons.search_rounded,
+                  tooltip: tr('খুঁজুন', 'Search'),
+                  onTap: () {
+                    state.searching.value = true;
+                    DefaultTabController.of(context).animateTo(HomeScreen.transactionsTab);
+                  },
+                ),
+              ),
+            ),
           // Not on the Loans tab, where the transaction filter changes nothing.
           if (wide) filterButton else _AwayFromLoans(child: filterButton),
           Builder(
@@ -472,7 +535,9 @@ class _Header extends StatelessWidget {
         children: [
           Icon(icon, size: 22),
           const SizedBox(width: 14),
-          Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Flexible(
+            child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
         ],
       ),
     );
@@ -485,6 +550,8 @@ class _Header extends StatelessWidget {
         item('sync', Icons.sync_rounded, tr('ফোন ও কম্পিউটারে সিঙ্ক', 'Sync phone & computer')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'sync', child: _SyncState()),
       ],
     );
     if (v == null || !btnContext.mounted) return;
@@ -499,18 +566,18 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Wide windows (the Windows app): a search box in the header, like desktop apps. It sets the
-/// filter's note text, so the filter banner shows it and "Clear" removes it.
-class _HeaderSearch extends StatefulWidget {
-  const _HeaderSearch();
-
-  @override
-  State<_HeaderSearch> createState() => _HeaderSearchState();
-}
-
-class _HeaderSearchState extends State<_HeaderSearch> {
+/// The search text of the filter, in a text box: it follows the filter when that changes elsewhere
+/// ("Clear", ×).
+mixin _SearchText<T extends StatefulWidget> on State<T> {
   final ctrl = TextEditingController();
   final focus = FocusNode();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = AppScope.of(context).filter.search;
+    if (ctrl.text != shown) ctrl.text = shown;
+  }
 
   @override
   void dispose() {
@@ -519,18 +586,20 @@ class _HeaderSearchState extends State<_HeaderSearch> {
     super.dispose();
   }
 
-  void _apply(String q) {
-    final state = AppScope.read(context);
-    state.setFilter(state.filter.copyWith(note: q, useNote: q.trim().isNotEmpty));
-  }
+  void search(String q) => AppScope.read(context).setSearch(q);
+}
+
+/// Wide windows (the Windows app): a search box in the header, like desktop apps.
+class _HeaderSearch extends StatefulWidget {
+  const _HeaderSearch();
 
   @override
+  State<_HeaderSearch> createState() => _HeaderSearchState();
+}
+
+class _HeaderSearchState extends State<_HeaderSearch> with _SearchText {
+  @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final f = state.filter;
-    // Follows the filter when it changes elsewhere (the filter panel, "Clear").
-    final shown = state.filterActive && f.useNote ? f.note : '';
-    if (!focus.hasFocus && ctrl.text != shown) ctrl.text = shown;
     return Padding(
       padding: const EdgeInsets.only(right: 10),
       child: SizedBox(
@@ -539,20 +608,17 @@ class _HeaderSearchState extends State<_HeaderSearch> {
         child: TextField(
           controller: ctrl,
           focusNode: focus,
-          onChanged: _apply,
+          onChanged: search,
           textAlignVertical: TextAlignVertical.center,
           decoration: InputDecoration(
-            hintText: tr('নোটে খুঁজুন', 'Search notes'),
+            hintText: _searchHint,
             prefixIcon: const Icon(Icons.search_rounded, size: 20),
             suffixIcon: ctrl.text.isEmpty
                 ? null
                 : IconButton(
                     tooltip: tr('মুছুন', 'Clear'),
                     icon: const Icon(Icons.close_rounded, size: 18),
-                    onPressed: () {
-                      ctrl.clear();
-                      _apply('');
-                    },
+                    onPressed: () => search(''),
                   ),
             isDense: true,
             contentPadding: EdgeInsets.zero,
@@ -560,6 +626,113 @@ class _HeaderSearchState extends State<_HeaderSearch> {
           ),
         ),
       ),
+    );
+  }
+}
+
+String get _searchHint => tr('নোট, ক্যাটাগরি বা টাকা', 'Note, category or amount');
+
+/// The phone layout: takes the header's place while searching. Back or the arrow closes it.
+class _SearchBar extends StatefulWidget {
+  const _SearchBar();
+
+  @override
+  State<_SearchBar> createState() => _SearchBarState();
+}
+
+class _SearchBarState extends State<_SearchBar> with _SearchText {
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      child: Glass(
+        radius: 23,
+        opacity: dark ? 0.12 : 0.85,
+        child: SizedBox(
+          height: 46,
+          child: TextField(
+            controller: ctrl,
+            focusNode: focus,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onChanged: search,
+            textAlignVertical: TextAlignVertical.center,
+            decoration: InputDecoration(
+              hintText: _searchHint,
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+              prefixIcon: IconButton(
+                tooltip: tr('খোঁজা বন্ধ', 'Close search'),
+                onPressed: AppScope.read(context).closeSearch,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              suffixIcon: ctrl.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: tr('মুছুন', 'Clear'),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () {
+                        search('');
+                        focus.requestFocus();
+                      },
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// At the bottom of the menu: when the data was last the same on every device.
+class _SyncState extends StatelessWidget {
+  const _SyncState();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = DriveSync.of(AppScope.of(context));
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) {
+        final (icon, title) = !sync.enabled
+            ? (Icons.cloud_off_outlined, tr('সিঙ্ক বন্ধ', 'Sync is off'))
+            : sync.busy
+            ? (Icons.cloud_sync_outlined, tr('সিঙ্ক হচ্ছে…', 'Syncing…'))
+            : sync.lastError != null
+            ? (Icons.cloud_off_outlined, tr('সিঙ্ক হয়নি, শেষ সিঙ্ক', 'Not synced now, last sync'))
+            : sync.dirty
+            ? (Icons.cloud_upload_outlined, tr('পাঠানো বাকি, শেষ সিঙ্ক', 'Waiting to send, last sync'))
+            : (Icons.cloud_done_outlined, tr('শেষ সিঙ্ক', 'Last sync'));
+        final color = sync.lastError != null ? AppColors.negative(context) : scheme.onSurfaceVariant;
+        return Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: TextStyle(fontSize: 12.5, color: color)),
+                  if (sync.enabled)
+                    Text(
+                      sync.last == null
+                          ? tr('এখনো হয়নি', 'Not yet')
+                          : '${fmtDateLong(sync.last!)}, ${fmtTime(sync.last!)}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
