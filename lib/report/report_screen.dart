@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../categories/category_tree.dart';
 import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';

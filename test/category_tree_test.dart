@@ -8,6 +8,7 @@ import 'package:halal_hisab/data/models.dart';
 import 'package:halal_hisab/filters/filter_criteria.dart';
 import 'package:halal_hisab/filters/filter_sheet.dart';
 import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -182,5 +183,27 @@ void main() {
     expect(box(tester, 'Bus'), isTrue);
     expect(box(tester, 'Transport'), isNull);
     expect(tile('Fish'), findsNothing);
+  });
+
+  testWidgets('report: the same list, for its own category choice', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(demo);
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: const MaterialApp(home: ReportScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('All time'));
+    await tapOn(tester, find.text('All categories'));
+    expect(tile('Bus'), findsNothing);
+    await tapOn(tester, arrow('Transport'));
+    await tapOn(tester, tile('Bus'));
+    expect(box(tester, 'Transport'), isNull);
+    await tapOn(tester, find.text('Use 1'));
+    expect(find.text('Transport › Bus'), findsOneWidget);
   });
 }
