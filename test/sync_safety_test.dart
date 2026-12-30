@@ -93,6 +93,29 @@ void main() {
     }
   }
 
+  test('a merge never undoes an edit or a delete made on the other device', () async {
+    final phone = await device('phone'), pc = await device('pc');
+    await phone.addCategory('Food');
+    final old = await phone.addCategory('Old');
+    for (final (a, n) in [(100, 'keep'), (200, 'edit'), (300, 'delete')]) {
+      await phone.addTxn(entry(old.id!, a, note: n));
+    }
+    for (final s in [phone, pc]) {
+      await DriveSync.of(s).enable();
+    }
+    Txn on(AppState s, String note) => s.allTransactions.firstWhere((t) => t.note == note);
+    await phone.updateTxn(on(phone, 'edit').copyWith(amount: 250));
+    await phone.deleteTxn(on(phone, 'delete').id!);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    // the computer has not seen these yet
+    await pc.mergeCategory(pc.findCategoryByName('Old')!.id!, pc.findCategoryByName('Food')!.id!);
+    await sync([pc, phone]);
+    for (final s in [phone, pc]) {
+      expect(view(s), 'Food:debit:100:keep, Food:debit:250:edit');
+    }
+    expect(phone.findCategoryByName('Old'), isNull);
+  });
+
   /// The old backup restored on both devices, before sync was ever on.
   Future<(AppState, AppState)> sameBackup({String Function(String)? change}) async {
     final old = await device('old');

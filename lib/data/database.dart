@@ -286,12 +286,9 @@ class AppDatabase {
   Future<void> mergeCategory(int fromId, int intoId, {int? subsInto}) async {
     await _write((t) async {
       final now = _now();
-      await t.update(
-        'transactions',
-        {'category_id': intoId, 'updated_at': now},
-        where: 'category_id = ?',
-        whereArgs: [fromId],
-      );
+      // The entries keep the time of their own last change: everywhere else they follow the merge
+      // through its tombstone, and an edit or a delete made meanwhile on another device stays.
+      await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
       if (subsInto != null) {
         await t.update(
           'categories',
