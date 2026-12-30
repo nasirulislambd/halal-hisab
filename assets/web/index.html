@@ -104,6 +104,7 @@ main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:18px;padding
 .balance .l{opacity:.8;font-weight:600}
 .balance .big{font-size:32px;font-weight:800;margin:4px 0 12px;letter-spacing:.2px}
 .balance .big.neg{color:var(--gold)}
+.balance .wl{font-size:13px;font-weight:600;opacity:.9;margin:-10px 0 12px}
 .balance .row{display:flex;gap:10px}
 .balance .row div{flex:1;background:rgba(255,255,255,.12);border-radius:16px;padding:10px 12px}
 .balance .row b{display:block;font-size:17px}
@@ -331,6 +332,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--chip);border-radius:6p
       <div class="glass card balance">
         <div class="l" data-t="balance"></div>
         <div class="big" id="bal"></div>
+        <div class="wl hidden" id="balLoans"></div>
         <div class="row">
           <div><span data-t="income"></span><b id="inc"></b></div>
           <div><span data-t="expense"></span><b id="exp"></b></div>
@@ -379,7 +381,7 @@ const T = {
   report:['Report (PDF / Excel)','রিপোর্ট (PDF / Excel)'], backup:['Backup & restore','ব্যাকআপ ও রিস্টোর'], settings:['Settings','সেটিংস'],
   addExpense:['Add expense','খরচ যোগ'], addIncome:['Add income','আয় যোগ'],
   keyE:['Shortcut: E','শর্টকাট: E'], keyI:['Shortcut: I','শর্টকাট: I'],
-  income:['Income','আয়'], expense:['Expense','খরচ'], balance:['Balance','ব্যালেন্স'], all:['All','সব'],
+  income:['Income','আয়'], expense:['Expense','খরচ'], balance:['Balance','ব্যালেন্স'], withLoans:['With loans {s}','দেনা-পাওনা সহ {s}'], loans:['Loans','দেনা-পাওনা'], addedLoansN:['{n} loans added.','{n}টি ধার যোগ হয়েছে।'], all:['All','সব'],
   totalIncome:['Total income','মোট আয়'], totalExpense:['Total expense','মোট খরচ'],
   byCategory:['By category','ক্যাটাগরি অনুযায়ী'], transactions:['Transactions','লেনদেন'],
   allTime:['All time','সব সময়'], thisWeek:['This week','এই সপ্তাহ'], thisMonth:['This month','এই মাস'], lastMonth:['Last month','গত মাস'],
@@ -591,6 +593,12 @@ function visible(){
     return true;
   });
 }
+/** The loans' part of the balance in a period (as in the app): in on the day the money was taken or
+    given, the other way round on the day it was paid back. Never income or expense. */
+function loanBalance(w){ const inW=x=>x!=null && !(w[0]&&x<+w[0]) && !(w[1]&&x>=+w[1]);
+  return (data.loans||[]).reduce((s,l)=>s+(inW(l.time)?l.amount:0)-(inW(l.paid)?l.amount:0),0); }
+/** A filter on type, category or note shows only matching transactions, so no loans then. */
+function loansInView(){ return !(filterActive() && ((filter.useType && filter.type!=='both') || (filter.useCats && filter.cats.size) || (filter.useNote && filter.note.trim()))); }
 function describeFilter(){
   const p=[];
   if(dateActive()) p.push(t('date')+': '+describeWindow(currentWindow()));
@@ -729,10 +737,11 @@ function render(){
   // totals
   const vis = visible();
   let inc=0, exp=0; for(const x of vis){ if(x.type==='credit') inc+=x.amount; else exp+=x.amount; }
-  const bal=inc-exp;
+  const loans = loansInView()? loanBalance(currentWindow()) : 0, bal=inc-exp+loans;
   $('bal').textContent = money(bal, true); $('bal').classList.toggle('neg', bal<0);
+  $('balLoans').classList.toggle('hidden', !loans); $('balLoans').textContent = t('withLoans', null, {s:money(loans,true)});
   $('inc').textContent = money(inc); $('exp').textContent = money(exp);
-  renderChart(vis, inc, exp);
+  renderChart(vis, inc, exp, bal);
   renderList(vis);
 }
 
@@ -747,7 +756,7 @@ function breakdown(vis){
   let ci=0, di=0; for(const s of list){ s.pct = byType[s.type]? s.amount*100/byType[s.type] : 0; s.color = s.type==='credit'? CREDIT_SHADES[ci++%CREDIT_SHADES.length] : DEBIT_SHADES[di++%DEBIT_SHADES.length]; }
   return {list,total};
 }
-function renderChart(vis, inc, exp){
+function renderChart(vis, inc, exp, bal){
   const md=$('modes'); md.innerHTML='';
   for(const [k,lbl] of [['debit','expense'],['credit','income'],['all','all']]) md.append(el('button',{class:'pill'+(chartMode===k?' on':''), style:'padding:6px 12px', onclick:()=>{chartMode=k; render();}}, t(lbl)));
   const {list,total}=breakdown(vis);
@@ -762,7 +771,7 @@ function renderChart(vis, inc, exp){
   if(small.length){ const o={cat:null, type:null, amount:small.reduce((a,s)=>a+s.amount,0), count:small.reduce((a,s)=>a+s.count,0), color:OTHERS_COLOR}; o.pct=o.amount*100/total; ring.push(o); }
   const R=78, C=2*Math.PI*R; let off=0;
   const svg=svgEl('svg',{width:220,height:220,viewBox:'-10 -10 220 220'});
-  const [cLabel, cAmount] = chartMode==='credit'? [t('totalIncome'), inc] : chartMode==='debit'? [t('totalExpense'), exp] : [t('balance'), inc-exp];
+  const [cLabel, cAmount] = chartMode==='credit'? [t('totalIncome'), inc] : chartMode==='debit'? [t('totalExpense'), exp] : [t('balance'), bal];
   for(const s of ring){ const len=s.amount/total*C; const gap= ring.length>1 ? Math.min(2, len/3) : 0;
     const c=svgEl('circle',{class:'s', r:R, cx:100, cy:100, fill:'none', stroke:s.color, 'stroke-width':30, 'stroke-dasharray':Math.max(len-gap,0.01)+' '+C, 'stroke-dashoffset':-off, transform:'rotate(-90 100 100)'});
     const mid=(off+len/2)/C*2*Math.PI-Math.PI/2;
@@ -1196,11 +1205,11 @@ function openReport(){
   drawMore();
   async function make(){
     err.textContent='';
-    let list, rangeText, filterText='';
-    if(range==='current'){ list=visible(); rangeText=describeWindow(currentWindow()); if(filterActive()) filterText=t('filter')+': '+describeFilter(); }
+    let list, rangeText, filterText='', w, withLoans;
+    if(range==='current'){ w=currentWindow(); withLoans=loansInView(); list=visible(); rangeText=describeWindow(currentWindow()); if(filterActive()) filterText=t('filter')+': '+describeFilter(); }
     else {
-      const w = range==='all'? [null,null] : periodWindow({kind:'custom', from:parseDateInput(from.value), to:parseDateInput(to.value)});
-      const picked=withSubs(cats);
+      w = range==='all'? [null,null] : periodWindow({kind:'custom', from:parseDateInput(from.value), to:parseDateInput(to.value)});
+      const picked=withSubs(cats); withLoans = type==='both' && !cats.size;
       list=data.txns.filter(x=>(!w[0]||x.time>=+w[0]) && (!w[1]||x.time<+w[1]) && (type==='both'||x.type===type) && (!picked.size||picked.has(x.cat)));
       rangeText = range==='all'? t('allTime') : describeWindow(w);
       const parts=[]; if(type!=='both') parts.push(type==='credit'?t('incomeOnly'):t('expenseOnly'));
@@ -1208,11 +1217,11 @@ function openReport(){
       filterText=parts.join(' · ');
     }
     if(!list.length){ err.textContent=t('nothingReport'); return; }
-    if(fmt==='excel'){ try{ await download('POST','/api/report',{ids:list.map(x=>x.id), byCategory:byCat, rangeText, filterText}); box.close(); }catch(e){ err.textContent=t('failed'); } return; }
-    box.close(); printReport(list, rangeText, filterText, byCat);
+    if(fmt==='excel'){ try{ await download('POST','/api/report',{ids:list.map(x=>x.id), byCategory:byCat, rangeText, filterText, loans:withLoans, from:w[0]?+w[0]:null, to:w[1]?+w[1]:null}); box.close(); }catch(e){ err.textContent=t('failed'); } return; }
+    box.close(); printReport(list, rangeText, filterText, byCat, withLoans? loanBalance(w) : 0);
   }
 }
-function printReport(list, rangeText, filterText, byCat){
+function printReport(list, rangeText, filterText, byCat, loans){
   const rows=[...list].sort((a,b)=>a.time-b.time);
   if(byCat) rows.sort((a,b)=>label(a.cat).toLowerCase().localeCompare(label(b.cat).toLowerCase()) || a.time-b.time);
   let inc=0, exp=0; for(const x of rows){ if(x.type==='credit') inc+=x.amount; else exp+=x.amount; }
@@ -1230,7 +1239,7 @@ function printReport(list, rangeText, filterText, byCat){
   P.append(
     el('div',{class:'ph'}, el('img',{src:'/logo.png', alt:''}), el('b',null,t('appName')), el('span',null,t('reportTitle'))),
     el('div',{class:'meta'}, el('div',null, el('b',null, rangeText)), filterText? el('div',null,filterText) : null, el('div',null, t('made',null,{s:fmtDate(new Date())+' '+fmtTime(new Date())})+' · '+(rows.length===1? t('count1') : t('count', rows.length)))),
-    el('div',{class:'sum'}, el('div',null, t('income'), el('b',null,money(inc))), el('div',null, t('expense'), el('b',null,money(exp))), el('div',null, t('balance'), el('b',{class: inc-exp<0?'neg':''}, money(inc-exp,true)))),
+    el('div',{class:'sum'}, el('div',null, t('income'), el('b',null,money(inc))), el('div',null, t('expense'), el('b',null,money(exp))), loans? el('div',null, t('loans'), el('b',null,money(loans,true))) : null, el('div',null, t('balance'), el('b',{class: inc-exp+loans<0?'neg':''}, money(inc-exp+loans,true)))),
     el('table',null, el('thead',null, el('tr',null, el('th',null,t('date')), el('th',null,t('time')), el('th',null,t('category')), el('th',null,t('note')), el('th',{class:'r'},t('amount')+' (৳)'))), tbody));
   setTimeout(()=>window.print(), 300);
 }
@@ -1284,8 +1293,8 @@ async function readImport(name, bytes, errOut){
   const kv=(k,v)=>el('div',{class:'kv'}, el('span',null,k), el('b',null,v));
   const sample=el('table',{class:'sample'}, el('tbody',null, j.sample.map(r=>el('tr',null, el('td',null,fmtDate(new Date(r.time))), el('td',null,r.category), el('td',null,r.note), el('td',{class:r.type==='credit'?'credit':'', style:'text-align:right'}, (r.type==='credit'?'+':'−')+money(r.amount,false,true))))));
   const box=dialog({wide:true}, el('h2',null,t('checkBefore')), el('div',{style:'font-weight:600;margin-bottom:8px'}, name),
-    kv(t('transactions'), nd(j.count)), kv(t('dates'), j.from? fmtDate(new Date(j.from))+' – '+fmtDate(new Date(j.to)) : ''),
-    kv(t('totalIncome'), money(j.credit)), kv(t('totalExpense'), money(j.debit)), kv(t('balance'), money(j.credit-j.debit,true)),
+    kv(t('transactions'), nd(j.count)), j.loans? kv(t('loans'), nd(j.loans)) : null, kv(t('dates'), j.from? fmtDate(new Date(j.from))+' – '+fmtDate(new Date(j.to)) : ''),
+    kv(t('totalIncome'), money(j.credit)), kv(t('totalExpense'), money(j.debit)), kv(t('balance'), money(j.credit-j.debit+(j.loanBalance||0),true)),
     kv(t('newCats'), nd(j.newCategories)), j.duplicates? kv(t('already'), t('alreadyN', j.duplicates)) : null,
     j.errors.length? [el('div',{class:'err'}, t('badLines', j.errors.length)), ...j.errors.map(x=>el('div',{class:'small'},x))] : null,
     j.ignored? el('div',{class:'hint'}, t('ignoredN', j.ignored)) : null,
@@ -1296,7 +1305,7 @@ async function readImport(name, bytes, errOut){
       el('button',{class:'btn green', onclick:async()=>{ box.close(); try{ const r=await api('POST','/api/import/apply',{id:j.id}); await loadData(); importDone(r); }catch(e){ errOut.textContent=t('failed'); } }}, t('doImport'))));
 }
 function importDone(r){
-  const lines=[t('addedN', r.added)]; if(r.skipped) lines.push(t('skippedN', r.skipped)); if(r.newCategories) lines.push(t('newCatsN', r.newCategories));
+  const lines=[t('addedN', r.added)]; if(r.addedLoans) lines.push(t('addedLoansN', r.addedLoans)); if(r.skipped) lines.push(t('skippedN', r.skipped)); if(r.newCategories) lines.push(t('newCatsN', r.newCategories));
   const box=dialog(el('h2',null, el('span',{class:'credit', style:'display:inline-flex'}, icon('check',26)), t('importDone')), el('div',{style:'white-space:pre-line'}, lines.join('\n')),
     el('div',{class:'acts'}, r.undo? el('button',{class:'btn ghost', onclick:async()=>{ box.close(); try{ await api('POST','/api/undo',{id:r.undo}); await loadData(); toast(t('undone')); }catch(e){ toast(t('failed')); } }}, t('undoImport')) : null,
       el('button',{class:'btn green', onclick:()=>box.close()}, t('ok'))));

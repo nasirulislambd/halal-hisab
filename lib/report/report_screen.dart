@@ -59,11 +59,18 @@ class _ReportScreenState extends State<ReportScreen> {
     pdf = null;
   });
 
+  DateWindow _window(AppState s) => switch (range) {
+    _Range.current => s.window,
+    _Range.all => const DateWindow(null, null),
+    _Range.custom => PeriodSelection(PeriodKind.custom, customFrom: from, customTo: to).window(),
+  };
+
+  /// Loans go in unless the report shows only some of the transactions (same as the Overview's balance).
+  bool _withLoans(AppState s) => range == _Range.current ? s.loansInView : type == TypeFilter.both && cats.isEmpty;
+
   List<Txn> _selected(AppState s) {
     if (range == _Range.current) return s.visible;
-    final w = range == _Range.all
-        ? const DateWindow(null, null)
-        : PeriodSelection(PeriodKind.custom, customFrom: from, customTo: to).window();
+    final w = _window(s);
     final picked = s.withSubs(cats);
     return s.allTransactions.where((t) {
       if (!w.contains(t.dateTime)) return false;
@@ -77,7 +84,7 @@ class _ReportScreenState extends State<ReportScreen> {
   String _rangeText(AppState s) => switch (range) {
     _Range.current => s.window.describe(),
     _Range.all => tr('সব সময়', 'All time'),
-    _Range.custom => PeriodSelection(PeriodKind.custom, customFrom: from, customTo: to).window().describe(),
+    _Range.custom => _window(s).describe(),
   };
 
   String _filterText(AppState s) {
@@ -108,6 +115,8 @@ class _ReportScreenState extends State<ReportScreen> {
         rangeText: _rangeText(s),
         filterText: _filterText(s),
         groupByCategory: byCategory,
+        loans: _withLoans(s) ? s.loans : const [],
+        window: _window(s),
       );
       final now = DateTime.now();
       final stamp = '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';

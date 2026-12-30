@@ -109,4 +109,47 @@ void main() {
     expect(() => SyncSnapshot.decode('{"format":"halal-hisab-sync","version":99}'), throwsA(isA<SyncFormatException>()));
     expect(() => SyncSnapshot.decode('not json'), throwsA(isA<SyncFormatException>()));
   });
+
+  group('loans', () {
+    SyncLoan loan(String uid, int upd, {int? paid}) =>
+        SyncLoan(uid: uid, side: 0, name: 'Karim', amount: 500, date: 1000, paid: paid, created: 1000, upd: upd);
+
+    test('the later change wins, a delete stays deleted, and nothing is lost', () {
+      final a = SyncSnapshot(loans: {'l': loan('l', 10), 'x': SyncLoan.deleted('x', 50), 'only a': loan('only a', 1)});
+      final b = SyncSnapshot(loans: {'l': loan('l', 20, paid: 9000), 'x': loan('x', 40)});
+      for (final m in [SyncSnapshot.merge(a, b).resolve(), SyncSnapshot.merge(b, a).resolve()]) {
+        expect(m.loans['l']!.paid, 9000);
+        expect(m.loans['x']!.del, isTrue);
+        expect(m.liveLoanCount, 2);
+      }
+      expect(SyncSnapshot(loans: {'l': loan('l', 1)}).isEmpty, isFalse);
+    });
+
+    test('a file without loans is the same as before; with loans, older apps are told to update', () {
+      final s = SyncSnapshot(cats: {'c': cat('c', 'Food', 1)}, txns: {'t': txn('t', 'c', 10)});
+      // Exactly what the version before loans wrote (so nothing is sent again after an update).
+      expect(
+        s.encode(by: 'phone'),
+        '{"format":"halal-hisab-sync","version":1,"by":"phone",'
+        '"categories":[{"uid":"c","name":"Food","color":1,"upd":1}],'
+        '"transactions":[{"uid":"t","type":0,"amount":100,"date":1000,"cat":"c","created":1000,"upd":10}]}',
+      );
+      // That version stops at anything above 1, instead of writing the file back without the loans.
+      s.loans['l'] = loan('l', 5, paid: 7);
+      expect(s.encode(), contains('"version":2'));
+      expect(SyncSnapshot.decode(s.encode()).canonical, s.canonical);
+      // Also when the only loan was deleted (the other devices still need to hear about it).
+      s.loans['l'] = SyncLoan.deleted('l', 6);
+      expect(s.encode(), contains('"version":2'));
+      expect(SyncSnapshot.decode(s.encode()).loans['l']!.del, isTrue);
+    });
+
+    test('bad loan records are skipped', () {
+      final s = SyncSnapshot.decode(
+        '{"format":"halal-hisab-sync","version":2,"loans":[{"uid":"a","upd":1,"side":5,"name":"x","amount":1,"date":1},'
+        '{"uid":"b","upd":1,"side":1,"name":"ok","amount":1,"date":1},7]}',
+      );
+      expect(s.loans.keys, ['b']);
+    });
+  });
 }

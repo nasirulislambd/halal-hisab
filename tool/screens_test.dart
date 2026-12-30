@@ -18,6 +18,7 @@ import 'package:halal_hisab/import_export/backup_screen.dart';
 import 'package:halal_hisab/import_export/import_screen.dart';
 import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
+import 'package:halal_hisab/loans/move_to_loans_screen.dart';
 import 'package:halal_hisab/pc_access/pc_screen.dart';
 import 'package:halal_hisab/pc_access/pc_server.dart';
 import 'package:halal_hisab/security/app_lock.dart';
@@ -118,6 +119,27 @@ Future<AppState> _demoState() async {
   await add(TxType.debit, 'Fish', 900, 0, 8, 'rui');
   await add(TxType.debit, 'CNG', 250, 1, 9, '');
   await add(TxType.debit, 'Bus', 60, 3, 9, '');
+  // Loans
+  DateTime day(int ago) => DateTime(now.year, now.month, now.day - ago, 12);
+  for (final (side, name, taka, ago, paidAgo, note) in [
+    (LoanSide.taken, 'Karim', 5000, 18, null, 'For the laptop repair'),
+    (LoanSide.taken, 'Rafiq', 3000, 10, null, 'Return in January'),
+    (LoanSide.taken, 'Hasan', 2000, 57, 20, 'House rent'),
+    (LoanSide.given, 'Sohel', 2000, 12, null, 'For bus fare home'),
+    (LoanSide.given, 'Jamal', 1500, 86, 30, 'Books'),
+  ]) {
+    await state.addLoan(
+      Loan(
+        side: side,
+        name: name,
+        amount: taka * 100,
+        date: day(ago),
+        paidAt: paidAgo == null ? null : day(paidAgo),
+        note: note,
+        createdAt: now,
+      ),
+    );
+  }
   return state;
 }
 
@@ -306,12 +328,97 @@ void main() {
             rangeText: state.window.describe(),
             filterText: '',
             groupByCategory: group,
+            loans: state.loans,
           ),
         );
         final bytes = await r.build();
         File('tool/screens/report_${group ? 'by_category' : 'by_date'}.pdf').writeAsBytesSync(bytes);
       }
     });
+  });
+
+  testWidgets('loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester);
+    await _shot(tester, '23_overview_with_loans');
+    await tester.tap(find.text('Loans'));
+    await _shot(tester, '24_loans');
+    await tester.tap(find.byTooltip('Mark as paid').first);
+    await _shot(tester, '25_loan_mark_paid');
+    await tester.tap(find.text('No'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await _shot(tester, '26_loans_all');
+    await tester.tap(find.byTooltip('New loan'));
+    await _shot(tester, '27_new_loan');
+  });
+
+  testWidgets('loans dark bangla', (tester) async {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = true;
+    await boot(tester, mode: ThemeMode.dark);
+    await tester.tap(find.text('দেনা-পাওনা'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('সব'));
+    await _shot(tester, '28_loans_dark_bn');
+  });
+
+  /// Loans that are still ordinary entries of a "Lend" category.
+  Future<TxCategory> lend(WidgetTester tester) async {
+    late TxCategory c;
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      c = await state.addCategory('Lend');
+      for (final (type, taka, ago, note) in [
+        (TxType.credit, 6000, 62, 'Nayeem, for the bike'),
+        (TxType.debit, 6000, 31, 'Nayeem'),
+        (TxType.debit, 1200, 25, 'Tanvir'),
+        (TxType.credit, 4000, 20, 'Imran'),
+        (TxType.debit, 4000, 6, 'returned'),
+        (TxType.credit, 2500, 4, 'Rakib, phone bill'),
+      ]) {
+        await state.addTxn(
+          Txn(
+            type: type,
+            amount: taka * 100,
+            dateTime: DateTime(now.year, now.month, now.day - ago, 11),
+            categoryId: c.id!,
+            note: note,
+            createdAt: now,
+          ),
+        );
+      }
+    });
+    await tester.pumpAndSettle();
+    return c;
+  }
+
+  testWidgets('move to loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await boot(tester, home: const CategoriesScreen());
+    await lend(tester);
+    await tester.scrollUntilVisible(find.text('Lend'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Lend'));
+    await _shot(tester, '40_category_actions');
+    await tester.tap(find.text('Move to Loans'));
+    await _shot(tester, '41_move_to_loans');
+    await tester.tap(find.text('Tanvir'));
+    await _shot(tester, '42_move_edit');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move 5 to Loans'));
+    await _shot(tester, '43_move_confirm');
+  });
+
+  testWidgets('move to loans dark bangla', (tester) async {
+    Lang.language = AppLanguage.bn;
+    Lang.bnDigits = true;
+    await boot(tester, home: const CategoriesScreen(), mode: ThemeMode.dark);
+    final c = await lend(tester);
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
+    await _shot(tester, '44_move_dark_bn');
   });
 
   testWidgets('app lock', (tester) async {
@@ -365,6 +472,25 @@ void main() {
     Lang.language = AppLanguage.en;
     await bootDesktop(tester);
     await _shot(tester, '30_windows_overview');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    await tester.tap(find.text('Loans'));
+    await _shot(tester, '36_windows_loans');
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('windows move to loans', (tester) async {
+    Lang.language = AppLanguage.en;
+    await bootDesktop(tester);
+    final c = await lend(tester);
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
+    await _shot(tester, '37_windows_move_to_loans');
     debugDefaultTargetPlatformOverride = null;
   });
 

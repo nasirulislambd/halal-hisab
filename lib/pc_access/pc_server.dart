@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/models.dart';
+import '../filters/period.dart';
 import '../import_export/ai_prompt.dart';
 import '../import_export/backup_service.dart';
 import '../import_export/table_import.dart';
@@ -528,7 +529,7 @@ class PcServer extends ChangeNotifier {
     if (seg.first == 'txns') return _txnApi(req, m, seg);
     if (seg.first == 'categories') return _categoryApi(req, m, seg);
 
-    // POST /api/report {ids, byCategory, rangeText, filterText} -> Excel file
+    // POST /api/report {ids, byCategory, rangeText, filterText, loans, from, to} -> Excel file
     if (m == 'POST' && path == '/api/report') {
       final b = await _body(req, maxBytes: 4 << 20);
       final ids = _ids(b['ids'], max: 1000000);
@@ -539,6 +540,8 @@ class PcServer extends ChangeNotifier {
         rangeText: _text(b['rangeText'], 200),
         filterText: _text(b['filterText'], 400),
         groupByCategory: b['byCategory'] == true,
+        loans: b['loans'] == true ? state.loans : const [],
+        window: DateWindow(_day(b['from']), _day(b['to'])),
       );
       return _file(res, buildReportXlsx(data), 'halal-hisab-report-${_stamp()}.xlsx', _xlsxType);
     }
@@ -727,19 +730,21 @@ class PcServer extends ChangeNotifier {
       } catch (_) {
         return _json(res, {'error': 'unreadable'}, status: HttpStatus.unprocessableEntity);
       }
-      if (bundle.rows.isEmpty) return _json(res, {'error': 'empty'}, status: HttpStatus.unprocessableEntity);
+      if (bundle.isEmpty) return _json(res, {'error': 'empty'}, status: HttpStatus.unprocessableEntity);
       final id = _newId();
       _pendingImport = (id, bundle);
       final svc = BackupService(state);
       return _json(res, {
         'id': id,
         'count': bundle.rows.length,
+        'loans': bundle.loans?.length ?? 0,
+        'loanBalance': bundle.loanBalance,
         'from': bundle.firstDate?.millisecondsSinceEpoch,
         'to': bundle.lastDate?.millisecondsSinceEpoch,
         'credit': bundle.totalCredit,
         'debit': bundle.totalDebit,
         'newCategories': svc.countNewCategories(bundle),
-        'duplicates': svc.countDuplicates(bundle),
+        'duplicates': svc.countDuplicates(bundle) + svc.countDuplicateLoans(bundle),
         'ignored': ignored,
         'errors': bundle.errors.take(5).toList(),
         'sample': [
@@ -762,10 +767,11 @@ class PcServer extends ChangeNotifier {
       _pendingImport = null;
       final svc = BackupService(state);
       final r = await svc.apply(p.$2, ImportMode.merge);
-      final undo = r.added == 0 ? null : _keepUndo(() => svc.undoImport(r.source));
+      final undo = r.added + r.addedLoans == 0 ? null : _keepUndo(() => svc.undoImport(r.source));
       return _json(res, {
         'added': r.added,
-        'skipped': r.skipped,
+        'addedLoans': r.addedLoans,
+        'skipped': r.skipped + r.skippedLoans,
         'newCategories': r.newCategories,
         'undo': undo,
         'rev': _rev,
@@ -800,6 +806,11 @@ class PcServer extends ChangeNotifier {
     'palette': [for (final c in AppColors.categoryPalette) c.toARGB32()],
     'categories': [for (final c in state.categories) _catJson(c)],
     'txns': [for (final t in state.allTransactions) _txnJson(t)],
+    // Only for the balance; loans are added and ticked in the app itself.
+    'loans': [
+      for (final l in state.loans)
+        {'amount': l.signedAmount, 'time': l.date.millisecondsSinceEpoch, 'paid': l.paidAt?.millisecondsSinceEpoch},
+    ],
   };
 
   Map<String, Object?> _catJson(TxCategory c) => {
@@ -850,6 +861,8 @@ class PcServer extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
   }
+
+  static DateTime? _day(Object? v) => v is int ? DateTime.fromMillisecondsSinceEpoch(v) : null;
 
   static Set<int> _ids(Object? v, {int max = 100000}) => (v is List ? v : const []).whereType<int>().take(max).toSet();
 

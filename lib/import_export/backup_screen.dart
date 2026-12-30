@@ -400,6 +400,12 @@ class _BackupScreenState extends State<BackupScreen> {
     );
 
     final d = DriveBackup.of(state);
+    final csvNote = state.loans.isEmpty
+        ? null
+        : tr(
+            'শুধু লেনদেন। ধারের হিসাব আছে JSON ব্যাকআপ আর রিপোর্টে।',
+            'Transactions only. Loans are in the JSON backup and the report.',
+          );
 
     return GlassPage(
       title: tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore'),
@@ -440,10 +446,12 @@ class _BackupScreenState extends State<BackupScreen> {
                         const SizedBox(height: 6),
                         Text(
                           tr(
-                            'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি।\n'
+                            'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি'
+                                '${state.loans.isEmpty ? '' : ', ${nd(state.loans.length)}টি ধার'}।\n'
                                 'শেষ ফাইল ব্যাকআপ: $lastText\n'
                                 '${isWeb ? 'ফোন হারালে বা ব্রাউজারের ডাটা মুছে গেলে' : isDesktop ? 'কম্পিউটার হারালে বা বদলালে' : 'ফোন হারালে বা বদলালে'} যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
-                            '${state.allTransactions.length} transactions, ${state.categories.length} categories.\n'
+                            '${state.allTransactions.length} transactions, ${state.categories.length} categories'
+                                '${state.loans.isEmpty ? '' : ', ${loanCount(state.loans.length)}'}.\n'
                                 'Last file backup: $lastText\n'
                                 'So nothing is lost if the ${isWeb ? 'phone is lost or the browser data is cleared' : isDesktop ? 'computer is lost or replaced' : 'phone is lost or replaced'}, keep Google Drive backup on.',
                           ),
@@ -479,8 +487,8 @@ class _BackupScreenState extends State<BackupScreen> {
             SectionLabel(tr('Excel / Sheets-এর জন্য (CSV)', 'For Excel / Sheets (CSV)')),
             group([
               if (!isDesktop)
-                tile(Icons.table_view_outlined, tr('CSV শেয়ার করুন', 'Share CSV'), null, () => _share(csv: true)),
-              tile(Icons.save_alt_rounded, tr('CSV সেভ করুন', 'Save CSV'), null, () => _saveFile(csv: true)),
+                tile(Icons.table_view_outlined, tr('CSV শেয়ার করুন', 'Share CSV'), csvNote, () => _share(csv: true)),
+              tile(Icons.save_alt_rounded, tr('CSV সেভ করুন', 'Save CSV'), csvNote, () => _saveFile(csv: true)),
             ]),
             SectionLabel(tr('রিস্টোর / একসাথে অনেক হিসাব ইমপোর্ট', 'Restore / bulk import')),
             group([

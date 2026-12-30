@@ -212,14 +212,13 @@ class DriveSync extends ChangeNotifier {
   /// Both have the same entries already (for example the same backup was restored on
   /// both): no need to ask.
   static bool _sameLive(SyncSnapshot a, SyncSnapshot b) {
-    final x = {
-      for (final t in a.txns.values)
+    Set<String> live(SyncSnapshot s) => {
+      for (final t in s.txns.values)
         if (!t.del) t.uid,
+      for (final l in s.loans.values)
+        if (!l.del) l.uid,
     };
-    final y = {
-      for (final t in b.txns.values)
-        if (!t.del) t.uid,
-    };
+    final x = live(a), y = live(b);
     return x.length == y.length && x.containsAll(y);
   }
 

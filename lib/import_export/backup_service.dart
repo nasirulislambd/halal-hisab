@@ -11,7 +11,7 @@ import '../utils/money.dart';
 /// Export to a file / import from a file.
 ///
 /// Two kinds of file:
-/// * JSON: the full backup (category colours, times, everything). Use this when changing phones.
+/// * JSON: the full backup (category colours, times, loans, everything). Use this when changing phones.
 /// * CSV: opens in Excel/Google Sheets. Columns: date,time,type,category,note,amount
 ///   (expense negative, income positive, like the old Bookkeeper PDF). Data from the
 ///   old app can be turned into a CSV in this format and imported.
@@ -34,8 +34,14 @@ class ImportRow {
 }
 
 class ImportBundle {
-  ImportBundle({required this.rows, this.categoryColors = const {}, this.errors = const []});
+  ImportBundle({required this.rows, this.categoryColors = const {}, this.errors = const [], this.loans});
   final List<ImportRow> rows;
+
+  /// Loans of a JSON backup. null = the file cannot have any (a CSV, or a backup from before
+  /// loans), so "Replace all" leaves the loans on this device alone.
+  final List<Loan>? loans;
+
+  bool get isEmpty => rows.isEmpty && (loans ?? const []).isEmpty;
 
   /// A JSON backup carries category colours (lowercase name -> colour)
   final Map<String, int> categoryColors;
@@ -45,16 +51,26 @@ class ImportBundle {
 
   int get totalCredit => rows.where((r) => r.type == TxType.credit).fold(0, (s, r) => s + r.amount);
   int get totalDebit => rows.where((r) => r.type == TxType.debit).fold(0, (s, r) => s + r.amount);
+  int get loanBalance => (loans ?? const <Loan>[]).fold(0, (s, l) => s + l.balanceIn((_) => true));
   Set<String> get categoryNames => rows.map((r) => r.category).toSet();
   DateTime? get firstDate => rows.isEmpty ? null : rows.map((r) => r.dateTime).reduce((a, b) => a.isBefore(b) ? a : b);
   DateTime? get lastDate => rows.isEmpty ? null : rows.map((r) => r.dateTime).reduce((a, b) => a.isAfter(b) ? a : b);
 }
 
 class ImportResult {
-  ImportResult({required this.added, required this.skipped, required this.newCategories, required this.source});
+  ImportResult({
+    required this.added,
+    required this.skipped,
+    required this.newCategories,
+    required this.source,
+    this.addedLoans = 0,
+    this.skippedLoans = 0,
+  });
   final int added;
   final int skipped;
   final int newCategories;
+  final int addedLoans;
+  final int skippedLoans;
   final String source;
 }
 
@@ -86,6 +102,21 @@ class BackupService {
             'note': t.note,
             'source': t.source,
             'createdAt': t.createdAt.toIso8601String(),
+          },
+      ],
+      'loans': [
+        for (final l in state.loans.reversed)
+          {
+            'uid': l.uid,
+            'side': l.side.name,
+            'name': l.name,
+            'amount': l.amount,
+            'date': l.date.toIso8601String(),
+            'note': l.note,
+            'paidAt': l.paidAt?.toIso8601String(),
+            if (l.from.isNotEmpty) 'from': l.from,
+            'source': l.source,
+            'createdAt': l.createdAt.toIso8601String(),
           },
       ],
     };
@@ -153,7 +184,28 @@ class BackupService {
         ),
       );
     }
-    return ImportBundle(rows: rows, categoryColors: colors);
+    final loans = data['loans'] is List ? <Loan>[] : null;
+    for (final l in (data['loans'] as List? ?? [])) {
+      final uid = l['uid'];
+      final date = DateTime.parse(l['date'] as String);
+      loans!.add(
+        Loan(
+          uid: uid is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(uid) ? uid : null,
+          from: [
+            for (final u in l['from'] is List ? l['from'] as List : const [])
+              if (u is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(u)) u,
+          ],
+          side: l['side'] == 'given' ? LoanSide.given : LoanSide.taken,
+          name: (l['name'] as String?) ?? '',
+          amount: (l['amount'] as num).toInt().abs(),
+          date: date,
+          note: (l['note'] as String?) ?? '',
+          paidAt: DateTime.tryParse((l['paidAt'] as String?) ?? ''),
+          createdAt: DateTime.tryParse((l['createdAt'] as String?) ?? '') ?? date,
+        ),
+      );
+    }
+    return ImportBundle(rows: rows, categoryColors: colors, loans: loans);
   }
 
   ImportBundle _parseCsv(String content) {
@@ -258,6 +310,18 @@ class BackupService {
     return dup;
   }
 
+  /// Loans of the file that are not on this device yet. The uid tells: a loan that was edited
+  /// or paid since the backup is still the same loan, and the one on this device is kept.
+  List<Loan> _newLoans(ImportBundle b) {
+    final have = {for (final l in state.loans) l.uid};
+    return [
+      for (final l in b.loans ?? const <Loan>[])
+        if (l.uid == null || have.add(l.uid)) l,
+    ];
+  }
+
+  int countDuplicateLoans(ImportBundle b) => (b.loans?.length ?? 0) - _newLoans(b).length;
+
   int countNewCategories(ImportBundle b) => b.categoryNames.where((n) => state.findCategoryByName(n) == null).length;
 
   Map<String, int> _existingKeys() {
@@ -276,7 +340,7 @@ class BackupService {
     if (mode == ImportMode.replace) {
       // Before deleting everything, keep a safety backup inside the app's own storage
       await keepSafetyCopy('auto_backup_before_restore.json', exportJson());
-      await db.deleteAll();
+      await db.deleteAll(loans: b.loans != null);
       await state.reload();
     }
 
@@ -330,13 +394,22 @@ class BackupService {
       );
     }
     await db.insertTxns(toInsert);
+    final loans = _newLoans(b);
+    if (loans.isNotEmpty) await db.insertLoans([for (final l in loans) l.copyWith(source: source)]);
     await state.reload();
-    return ImportResult(added: toInsert.length, skipped: skipped, newCategories: newCats, source: source);
+    return ImportResult(
+      added: toInsert.length,
+      skipped: skipped,
+      newCategories: newCats,
+      addedLoans: loans.length,
+      skippedLoans: (b.loans?.length ?? 0) - loans.length,
+      source: source,
+    );
   }
 
   /// "Undo this import"
   Future<int> undoImport(String source) async {
-    final n = await state.db.deleteBySource(source);
+    final n = await state.db.deleteBySource(source) + await state.db.deleteLoansBySource(source);
     await state.reload();
     return n;
   }

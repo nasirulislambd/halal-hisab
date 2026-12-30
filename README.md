@@ -106,6 +106,15 @@ deleted on one appears on the other, within about a minute while both are online
 * Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
   (date, type, category, note text) with an on/off switch.
 * Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
+* **Loans** tab: money taken and given, each with a name, date and note. Tick a loan when it is
+  paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
+  they were taken or given and the other way round on the day they were paid, and never as income
+  or expense. They are part of sync, the JSON backup and the PDF / Excel report (not the CSV).
+  **Move to Loans** (in a category's menu, or "Bring entries from a category" on the Loans tab)
+  turns existing entries of any category into loans: you check the list first, a repayment can be
+  joined to its loan, the balance stays the same, and it can be undone right after.
+  Once there is a loan, every synced device needs a version with loans; an older one asks for an
+  update instead of syncing.
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
@@ -154,6 +163,8 @@ The page has the same features and look as the app, laid out for a big screen:
   backup file, or pasted CSV text, after a preview, with **Undo this import**; the AI master
   prompt with a copy button.
 * **⋯ → Settings**: language, Bangla digits and theme for that computer.
+
+The balance on the page includes loans; adding or ticking a loan is done in the app itself.
 
 Every change is saved straight into the phone's database; changes made on the phone appear
 on the page within a few seconds. Replacing all data with a file is only possible on the phone.
@@ -356,7 +367,8 @@ data, plus sample PDFs, into `tool/screens/`.
 | `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`). The app starts with no categories; everyone makes their own |
 | `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
 | `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
-| `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |
+| `loans/` | The Loans tab, its add / edit sheet, and "Move to Loans" for the entries of a category |
+| `screens/` | `home_screen.dart` (three tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management, the category picker and the checklist with arrows (filter, report) |
 | `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
