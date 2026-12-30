@@ -19,8 +19,6 @@ import 'package:halal_hisab/import_export/import_screen.dart';
 import 'package:halal_hisab/import_export/table_import.dart';
 import 'package:halal_hisab/l10n/lang.dart';
 import 'package:halal_hisab/loans/move_to_loans_screen.dart';
-import 'package:halal_hisab/pc_access/pc_screen.dart';
-import 'package:halal_hisab/pc_access/pc_server.dart';
 import 'package:halal_hisab/security/app_lock.dart';
 import 'package:halal_hisab/security/lock_screen.dart';
 import 'package:halal_hisab/security/lock_settings.dart';
@@ -441,16 +439,6 @@ void main() {
     await tester.tap(find.text('8'));
     await _shot(tester, '15_lock_screen');
     expect(find.byType(LockSettingsCard), findsNothing);
-  });
-
-  testWidgets('use from pc', (tester) async {
-    Lang.language = AppLanguage.en;
-    await boot(tester, home: const PcScreen());
-    final pc = PcServer.of(state);
-    await tester.runAsync(() => pc.setEnabled(true));
-    await tester.pumpAndSettle();
-    await _shot(tester, '16_use_from_pc');
-    await tester.runAsync(() => pc.setEnabled(false));
   });
 
   // ---------------- the Windows app (wide window) ----------------

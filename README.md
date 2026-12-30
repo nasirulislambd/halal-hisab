@@ -65,7 +65,6 @@ Notes:
 * Google sign-in: the first time, Google's page opens and comes back to the app. Google gives
   a web page access for 1 hour at a time, so when it runs out the app quickly visits Google
   again when it opens or comes back to the front (nothing to tap; the screen blinks once).
-* "Use from PC" is a feature of the Android app only (the web version cannot run a server).
 
 ## Sync between phone and computer
 
@@ -118,16 +117,14 @@ deleted on one appears on the other, within about a minute while both are online
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
-* **Use from PC**: see, add, edit and delete entries from a computer's browser on the same
-  WiFi (see below).
 * English and Bangla (with Bangla or English digits), light and dark theme.
 * The Halal Hisab logo as the app icon (adaptive, with a themed icon on Android 13+), and a
   short logo animation when the app opens.
 
 ## Privacy and security
 
-* The app uses the internet **only** for Google Drive backup, and only while that switch
-  is on (Backup & restore screen). "Use from PC" works only inside the local WiFi. There are no ads, analytics or servers of ours.
+* The app uses the internet **only** for Google Drive backup and sync, and only while one of
+  them is on. There are no ads, analytics or servers of ours.
 * Drive access uses the `drive.file` scope: the app can only see the files it created
   (the "Halal Hisab Backup" folder), nothing else in your Drive.
 * The database is only touched through parameterised queries (no SQL is built from text).
@@ -136,65 +133,10 @@ deleted on one appears on the other, within about a minute while both are online
   so Excel does not run them as formulas.
 * Every GitHub build lists the APK's permissions and fails if anything outside the list
   below shows up.
-* Permissions: INTERNET (Drive backup, Use from PC on the local WiFi), FOREGROUND_SERVICE /
-  POST_NOTIFICATIONS / WAKE_LOCK (Use from PC while a computer is connected), USE_BIOMETRIC
-  (app lock). The build fails if anything else appears.
+* Permissions: INTERNET (Drive backup and sync) and USE_BIOMETRIC (app lock). The build
+  fails if anything else appears.
 * `allowBackup=false`: Android's own cloud backup and phone-to-phone transfer never copy
   the database. Use Drive backup or a JSON backup file to move to a new phone.
-
-## Use from PC (same WiFi)
-
-1. Put the phone and the computer on the same WiFi (or connect the computer to the phone's hotspot).
-2. In the app: **⋯ → Use from PC**, turn the switch on (it stays on). While the app is open
-   the screen shows an address such as `192.168.1.7:8080` and a 4-digit code.
-3. Type the address in the computer's browser (Chrome / Edge), then the code.
-
-The page has the same features and look as the app, laid out for a big screen:
-
-* Overview and transactions side by side: balance, the donut chart by category (click a
-  slice or a row for its popup and entries), the period chips and the filter.
-* Add and edit entries with the calculator keys (+ − × ÷ =), the most used categories first,
-  and new categories or sub-categories made on the spot (shortcuts: **E** expense, **I** income).
-* Tick entries to **Move** them to another category or **Delete** them, each with **Undo**.
-* **⋯ → Categories**: add, rename, recolour, add sub-categories, make a category a
-  sub-category (or a main one again), merge, delete.
-* **⋯ → Report**: PDF (through the browser's "Save as PDF") or Excel, by date or by category.
-* **⋯ → Backup & import**: download a backup (JSON or CSV); import a CSV, Excel, PDF or
-  backup file, or pasted CSV text, after a preview, with **Undo this import**; the AI master
-  prompt with a copy button.
-* **⋯ → Settings**: language, Bangla digits and theme for that computer.
-
-The balance on the page includes loans; adding or ticking a loan is done in the app itself.
-
-Every change is saved straight into the phone's database; changes made on the phone appear
-on the page within a few seconds. Replacing all data with a file is only possible on the phone.
-
-When it runs:
-
-* With the switch on, the phone listens for a computer **only while the app is open**.
-* Once a computer is connected you can close the app: it keeps serving the computer in the
-  background, with a small notification ("A computer is connected") and a **Disconnect**
-  button. The Wi-Fi is kept awake meanwhile, which uses a little battery.
-* When the last computer disconnects (Disconnect on the page or in the notification, or 10
-  minutes without hearing from it), the background part stops. With the app closed and no
-  computer connected, nothing runs in the background.
-
-How it stays private:
-
-* It answers only devices on the local network (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
-  Nothing goes to the internet and there is no hosting or cloud.
-* Nothing can be read without the code. The code changes every 5 minutes; a connected
-  computer stays connected, a new or returning one needs the current code.
-* After 5 wrong codes a new code is made and new connections must wait (1, 2, 4 … up to
-  30 minutes). The phone shows how many wrong codes were typed; **New code** on the phone
-  lifts the wait.
-* Requests through another host name (DNS rebinding) or from another web page (Origin
-  check, JSON-only API) are refused. The page has a strict Content-Security-Policy (only the
-  page's own script may run, checked by its hash) and shows every name and note as plain text.
-* Error answers carry no details, and Undo works only with the one-time ids the phone hands out.
-* The computer keeps nothing: the page holds the data only while it is open.
-* The connection is plain HTTP inside your network, so use it on your own WiFi, not on
-  public WiFi.
 
 ## App lock
 
@@ -373,13 +315,12 @@ data, plus sample PDFs, into `tool/screens/`.
 | `categories/` | Category management, the category picker and the checklist with arrows (filter, report) |
 | `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
 | `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) |
-| `platform/` | `isDesktop` / `isWeb` / `isPhoneApp`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |
+| `platform/` | `isDesktop` / `isWeb`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |
 | `import_export/` | JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
 | `l10n/` | Language (English/Bangla) and Bangla digits |
 | `settings/` | Settings screen |
 | `security/` | App lock: password hash and wait (`app_lock.dart`), lock screen (`lock_screen.dart`), settings card. Fingerprint / phone lock is in `MainActivity.kt`, Windows Hello in `windows/runner/flutter_window.cpp` |
-| `pc_access/` | "Use from PC": the small local web server (`pc_server.dart`) and its phone screen (`pc_screen.dart`). The web page itself is `assets/web/index.html` (plain HTML/CSS/JS, no outside files) |
 | `report/` | PDF report: options screen, page drawing, a small PDF writer |
 | `utils/` | Money format (28,60,785), small calculator, dates |
 
@@ -393,9 +334,7 @@ it locally: `flutter build web --no-web-resources-cdn && python3 tool/web_finish
 then serve `build/web` (e.g. `python3 -m http.server -d build/web 8090`).
 
 `test/` has tests for money formatting, the calculator, periods, the importers (with small
-synthetic CSV / Excel / PDF files in `test/fixtures/`), the Drive client and the "Use from PC"
-server. `flutter test tool/pc_demo_test.dart` runs that server on this computer with demo data
-(http://127.0.0.1:8080, code printed) to try the page in a browser.
+synthetic CSV / Excel / PDF files in `test/fixtures/`), the Drive client, sync and loans.
 
 ## How data is stored
 

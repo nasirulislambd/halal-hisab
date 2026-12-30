@@ -88,16 +88,6 @@ class SettingsScreen extends StatelessWidget {
                     'The app goes online only when Drive backup or sync is on, and only to your own Drive. No ads or tracking.',
                   ),
                 ),
-                if (isPhoneApp)
-                  _point(
-                    context,
-                    Icons.computer_rounded,
-                    tr('পিসি থেকে ব্যবহার শুধু একই WiFi-তে', 'Use from PC stays on your WiFi'),
-                    tr(
-                      'শুধু একই WiFi-র কম্পিউটার কোড দিয়ে যুক্ত হতে পারে। হিসাব ফোনেই থাকে। কম্পিউটার যুক্ত থাকলে তবেই অ্যাপ ব্যাকগ্রাউন্ডে চলে।',
-                      'Only a computer on the same WiFi can connect, with the code. Data stays on the phone. The app runs in the background only while a computer is connected.',
-                    ),
-                  ),
                 _point(
                   context,
                   isDesktop ? Icons.computer_rounded : Icons.phone_android_rounded,

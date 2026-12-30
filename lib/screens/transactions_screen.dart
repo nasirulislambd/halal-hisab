@@ -219,7 +219,7 @@ class _TxnTile extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
             child: Row(
               children: [
-                // With a mouse a checkbox selects, like on the "Use from PC" page.
+                // With a mouse a checkbox selects.
                 if (mouse) ...[
                   SizedBox(
                     width: 32,

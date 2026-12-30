@@ -13,7 +13,6 @@ import '../import_export/backup_screen.dart';
 import '../l10n/lang.dart';
 import '../loans/loan_sheet.dart';
 import '../loans/loans_screen.dart';
-import '../pc_access/pc_screen.dart';
 import '../platform/platform.dart';
 import '../report/report_screen.dart';
 import '../settings/settings_screen.dart';
@@ -485,9 +484,6 @@ class _Header extends StatelessWidget {
         item('pdf', Icons.picture_as_pdf_outlined, tr('রিপোর্ট (PDF / Excel)', 'Report (PDF / Excel)')),
         item('sync', Icons.sync_rounded, tr('ফোন ও কম্পিউটারে সিঙ্ক', 'Sync phone & computer')),
         item('backup', Icons.cloud_upload_outlined, tr('ব্যাকআপ ও রিস্টোর', 'Backup & restore')),
-        // The Windows app has everything itself; "Use from PC" is for the Android phone app
-        // (the web version cannot run a server for the computer).
-        if (isPhoneApp) item('pc', Icons.computer_rounded, tr('পিসি থেকে ব্যবহার', 'Use from PC')),
         item('settings', Icons.settings_outlined, tr('সেটিংস', 'Settings')),
       ],
     );
@@ -497,7 +493,6 @@ class _Header extends StatelessWidget {
       'pdf' => const ReportScreen(),
       'backup' => const BackupScreen(),
       'sync' => const SyncScreen(),
-      'pc' => const PcScreen(),
       _ => const SettingsScreen(),
     };
     Navigator.of(btnContext).push(MaterialPageRoute(builder: (_) => page));
