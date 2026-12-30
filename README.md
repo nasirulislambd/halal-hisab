@@ -363,7 +363,8 @@ data, plus sample PDFs, into `tool/screens/`.
 | `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`). The app starts with no categories; everyone makes their own |
 | `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
 | `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
-| `screens/` | `home_screen.dart` (two tabs), `overview_screen.dart`, `transactions_screen.dart` |
+| `loans/` | The Loans tab and its add / edit sheet |
+| `screens/` | `home_screen.dart` (three tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management and the category picker |
 | `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
