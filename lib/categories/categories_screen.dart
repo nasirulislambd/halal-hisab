@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import '../l10n/lang.dart';
+import '../loans/move_to_loans_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/category_avatar.dart';
@@ -192,6 +193,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   await _merge(c, uses);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.swap_horiz_rounded),
+                title: Text(tr('দেনা-পাওনায় নিন', 'Move to Loans')),
+                subtitle: Text(
+                  tr('কোনগুলো যাবে বেছে নিন, ব্যালেন্স একই থাকবে', 'Choose which entries; the balance stays the same'),
+                ),
+                enabled: state.usageWithSubs(c.id!) > 0,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
                 },
               ),
               ListTile(

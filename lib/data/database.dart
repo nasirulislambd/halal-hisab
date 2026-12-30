@@ -141,6 +141,7 @@ class AppDatabase {
 
   static Future<void> _createLoans(Database db) async {
     // side: 0 = taken, 1 = given. paid_at: null = not paid back yet.
+    // moved_from: uids of the transactions it was made from.
     await db.execute('''
       CREATE TABLE IF NOT EXISTS loans(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,6 +151,7 @@ class AppDatabase {
         date_time INTEGER NOT NULL,
         note TEXT NOT NULL DEFAULT '',
         paid_at INTEGER,
+        moved_from TEXT NOT NULL DEFAULT '',
         source TEXT NOT NULL DEFAULT 'manual',
         created_at INTEGER NOT NULL,
         uid TEXT,
@@ -389,6 +391,56 @@ class AppDatabase {
     _touched();
   }
 
+  /// "Move to Loans": the transactions [txnIds] go and [loans] come, all in one step (if anything
+  /// goes wrong nothing changes). False, without changing anything, if one of them is gone.
+  Future<bool> moveTxnsToLoans(List<int> txnIds, List<Loan> loans) async {
+    final done = await db.transaction((t) async {
+      for (final part in _parts(txnIds)) {
+        final where = 'id IN (${List.filled(part.length, '?').join(',')})';
+        await _buryTxns(t, where, part);
+        // Leaving the transaction with an error undoes the parts before this one too.
+        if (await t.delete('transactions', where: where, whereArgs: part) != part.length) throw const _EntryGone();
+      }
+      final now = _now();
+      final batch = t.batch();
+      for (final l in loans) {
+        final w = l.uid == null ? l.copyWith(uid: newUid()) : l;
+        batch.delete('tombstones', where: 'uid = ?', whereArgs: [w.uid]);
+        batch.insert('loans', {...w.toDb(), 'updated_at': now});
+      }
+      await batch.commit(noResult: true);
+      return true;
+    }).onError<_EntryGone>((_, _) => false);
+    if (done) _touched();
+    return done;
+  }
+
+  /// "Undo" for [moveTxnsToLoans]: the loans go, and the transactions come back with their old
+  /// ids and uids.
+  Future<void> undoMoveToLoans(List<int> loanIds, List<Txn> txns) async {
+    await db.transaction((t) async {
+      for (final part in _parts(loanIds)) {
+        final where = 'id IN (${List.filled(part.length, '?').join(',')})';
+        await _buryLoans(t, where, part);
+        await t.delete('loans', where: where, whereArgs: part);
+      }
+      final now = _now();
+      final batch = t.batch();
+      for (final x in txns) {
+        batch.delete('tombstones', where: 'uid = ?', whereArgs: [x.uid]);
+        batch.insert('transactions', {...x.toDb(), 'updated_at': now});
+      }
+      await batch.commit(noResult: true);
+    });
+    _touched();
+  }
+
+  static Iterable<List<int>> _parts(List<int> ids) sync* {
+    for (var i = 0; i < ids.length; i += 500) {
+      yield ids.sublist(i, min(i + 500, ids.length));
+    }
+  }
+
   Future<int> deleteLoansBySource(String source) async {
     final n = await db.transaction((t) async {
       await _buryLoans(t, 'source = ?', [source]);
@@ -509,6 +561,7 @@ class AppDatabase {
         date: r['date_time'] as int,
         note: (r['note'] as String?) ?? '',
         paid: r['paid_at'] as int?,
+        from: splitUids(r['moved_from']),
         source: (r['source'] as String?) ?? 'manual',
         created: r['created_at'] as int,
         upd: r['updated_at'] as int? ?? 0,
@@ -619,6 +672,7 @@ class AppDatabase {
           'date_time': x.date,
           'note': x.note,
           'paid_at': x.paid,
+          'moved_from': x.from.join(' '),
           'source': x.source,
           'created_at': x.created,
           'updated_at': x.upd,
@@ -676,4 +730,9 @@ class AppDatabase {
 
   Future<void> setMeta(String key, String value) =>
       db.insert('meta', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+}
+
+/// A transaction to move into Loans is not there any more.
+class _EntryGone implements Exception {
+  const _EntryGone();
 }

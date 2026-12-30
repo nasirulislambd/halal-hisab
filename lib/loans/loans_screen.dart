@@ -8,6 +8,7 @@ import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
 import 'loan_sheet.dart';
+import 'move_to_loans_screen.dart';
 
 enum LoanFilter {
   all('সব', 'All'),
@@ -384,6 +385,18 @@ class _Empty extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+            ),
+          ],
+          if (!any && AppScope.of(context).allTransactions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: () async {
+                final nav = Navigator.of(context);
+                final c = await pickCategoryForLoans(context);
+                if (c != null) nav.push(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
+              },
+              icon: const Icon(Icons.drive_file_move_outline, size: 19),
+              label: Text(tr('পুরনো ক্যাটাগরি থেকে আনুন', 'Bring entries from a category')),
             ),
           ],
         ],

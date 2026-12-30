@@ -114,6 +114,7 @@ class BackupService {
             'date': l.date.toIso8601String(),
             'note': l.note,
             'paidAt': l.paidAt?.toIso8601String(),
+            if (l.from.isNotEmpty) 'from': l.from,
             'source': l.source,
             'createdAt': l.createdAt.toIso8601String(),
           },
@@ -190,6 +191,10 @@ class BackupService {
       loans!.add(
         Loan(
           uid: uid is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(uid) ? uid : null,
+          from: [
+            for (final u in l['from'] is List ? l['from'] as List : const [])
+              if (u is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(u)) u,
+          ],
           side: l['side'] == 'given' ? LoanSide.given : LoanSide.taken,
           name: (l['name'] as String?) ?? '',
           amount: (l['amount'] as num).toInt().abs(),

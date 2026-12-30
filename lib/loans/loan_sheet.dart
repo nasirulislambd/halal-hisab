@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../categories/category_dialogs.dart';
 import '../data/models.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
@@ -9,9 +10,8 @@ import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
 import '../widgets/undo_snack.dart';
-
-/// A loan's days are kept at midday, so the day stays the same whatever the hour.
-DateTime loanDay(DateTime d) => DateTime(d.year, d.month, d.day, 12);
+import 'loan_day.dart';
+import 'move_to_loans_screen.dart';
 
 /// The day [l] can be paid back at the latest: today (or its own day, when that is later).
 DateTime _lastPaidDay(DateTime taken) {
@@ -19,8 +19,13 @@ DateTime _lastPaidDay(DateTime taken) {
   return taken.isAfter(today) ? loanDay(taken) : today;
 }
 
-Future<DateTime?> _pickPaidDay(BuildContext context, DateTime current, DateTime taken) =>
-    showDatePicker(context: context, initialDate: current, firstDate: dayStart(taken), lastDate: _lastPaidDay(taken));
+Future<DateTime?> _pickPaidDay(BuildContext context, DateTime current, DateTime taken) => showDatePicker(
+  context: context,
+  initialDate: current,
+  firstDate: dayStart(taken),
+  // An entry moved into Loans can have been paid back on a later day already.
+  lastDate: current.isAfter(_lastPaidDay(taken)) ? current : _lastPaidDay(taken),
+);
 
 /// The round tick of a loan: asks first, and for a loan that is being paid back also the day
 /// (today is filled in).
@@ -111,6 +116,13 @@ Future<bool> confirmAndDeleteLoan(BuildContext context, Loan loan) async {
   return true;
 }
 
+/// Asks which category's entries should become loans.
+Future<TxCategory?> pickCategoryForLoans(BuildContext context) => showCategoryPicker(
+  context,
+  title: tr('কোন ক্যাটাগরির লেনদেন দেনা-পাওনায় যাবে?', 'Move entries of which category to Loans?'),
+  allowCreate: false,
+);
+
 /// Sheet to add a loan or edit one.
 Future<void> showLoanSheet(BuildContext context, {LoanSide side = LoanSide.taken, Loan? existing}) {
   return showModalBottomSheet(
@@ -167,7 +179,7 @@ class _LoanSheetState extends State<LoanSheet> {
     final d = await showDatePicker(
       context: context,
       initialDate: date,
-      firstDate: DateTime(2000),
+      firstDate: date.isBefore(DateTime(2000)) ? dayStart(date) : DateTime(2000),
       // Paid already: it cannot have been taken after that day.
       lastDate: paidAt ?? DateTime(DateTime.now().year + 5),
     );
@@ -204,6 +216,13 @@ class _LoanSheetState extends State<LoanSheet> {
       state.loanSide.value = side; // the list shows the side it was added to
     }
     if (mounted) Navigator.pop(context);
+  }
+
+  /// Existing entries (a "Lend" category, for example) instead of a new loan.
+  Future<void> _fromCategory() async {
+    final nav = Navigator.of(context);
+    final c = await pickCategoryForLoans(context);
+    if (c != null && mounted) nav.pushReplacement(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
   }
 
   Future<void> _delete() async {
@@ -300,6 +319,14 @@ class _LoanSheetState extends State<LoanSheet> {
             ),
             const SizedBox(height: 18),
             BigButton(label: tr('সেভ', 'Save'), icon: Icons.check_rounded, onTap: saving ? null : _save),
+            if (!editing && AppScope.of(context).allTransactions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _fromCategory,
+                icon: const Icon(Icons.drive_file_move_outline, size: 19),
+                label: Text(tr('পুরনো ক্যাটাগরি থেকে আনুন', 'Bring entries from a category')),
+              ),
+            ],
           ],
         ),
       ),

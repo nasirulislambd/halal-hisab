@@ -11,7 +11,8 @@
 /// every device:
 /// * a transaction whose category was deleted on the other device brings the category back;
 /// * two categories with the same name (made separately on each device) become one;
-/// * a category merged into another on one device takes the other device's new entries with it.
+/// * a category merged into another on one device takes the other device's new entries with it;
+/// * entries moved into Loans on one device do not stay (or come back) as transactions too.
 library;
 
 import 'dart:convert';
@@ -189,6 +190,7 @@ class SyncLoan {
     required this.date,
     this.note = '',
     this.paid,
+    this.from = const [],
     this.source = 'manual',
     required this.created,
     required this.upd,
@@ -202,6 +204,7 @@ class SyncLoan {
       date = 0,
       note = '',
       paid = null,
+      from = const [],
       source = '',
       created = 0,
       del = true;
@@ -221,6 +224,9 @@ class SyncLoan {
 
   /// When it was paid back (null = not yet)
   final int? paid;
+
+  /// uids of the transactions it was made from ("Move to Loans")
+  final List<String> from;
   final String source;
   final int created;
   final int upd;
@@ -236,6 +242,7 @@ class SyncLoan {
           'date': date,
           if (note.isNotEmpty) 'note': note,
           if (paid != null) 'paid': paid,
+          if (from.isNotEmpty) 'from': from,
           if (source != 'manual') 'source': source,
           'created': created,
           'upd': upd,
@@ -258,6 +265,10 @@ class SyncLoan {
       date: date,
       note: note.length > 2000 ? note.substring(0, 2000) : note,
       paid: j['paid'] is int ? j['paid'] as int : null,
+      from: [
+        for (final u in j['from'] is List ? j['from'] as List : const [])
+          if (u is String && RegExp(r'^\S{1,64}$').hasMatch(u)) u,
+      ],
       source: j['source'] is String ? j['source'] as String : 'manual',
       created: created is int ? created : date,
       upd: upd,
@@ -403,8 +414,38 @@ class SyncSnapshot {
     if (c != null && c.del) cats[uid] = c.copyWith(del: false, clearInto: true, upd: c.upd + 1);
   }
 
-  bool _resolveOnce() {
+  /// The same money is never both a transaction and a loan. That can happen when a transaction is
+  /// moved into Loans on one device and edited on the other, or moved on both (once joined with
+  /// its repayment, once not), before they sync. The loan stays; undoing the move deletes the loan,
+  /// so then the transactions stay.
+  bool _resolveMoved() {
     var changed = false;
+    final moved = loans.values.where((l) => !l.del && l.from.isNotEmpty).toList()
+      ..sort((a, b) {
+        final c = b.from.length.compareTo(a.from.length);
+        return c != 0 ? c : a.uid.compareTo(b.uid);
+      });
+    final taken = <String>{};
+    for (final l in moved) {
+      if (l.from.every(taken.contains)) {
+        loans[l.uid] = SyncLoan.deleted(l.uid, l.upd + 1);
+        changed = true;
+        continue;
+      }
+      taken.addAll(l.from);
+      for (final u in l.from) {
+        final t = txns[u];
+        if (t != null && !t.del) {
+          txns[u] = SyncTxn.deleted(u, t.upd + 1);
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  bool _resolveOnce() {
+    var changed = _resolveMoved();
 
     // 1. Transactions point to a live category.
     for (final t in txns.values.toList()) {

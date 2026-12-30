@@ -109,6 +109,9 @@ deleted on one appears on the other, within about a minute while both are online
   paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
   they were taken or given and the other way round on the day they were paid, and never as income
   or expense. They are part of sync, the JSON backup and the PDF / Excel report (not the CSV).
+  **Move to Loans** (in a category's menu, or "Bring entries from a category" on the Loans tab)
+  turns existing entries of any category into loans: you check the list first, a repayment can be
+  joined to its loan, the balance stays the same, and it can be undone right after.
   Once there is a loan, every synced device needs a version with loans; an older one asks for an
   update instead of syncing.
 * **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
@@ -363,7 +366,7 @@ data, plus sample PDFs, into `tool/screens/`.
 | `data/` | Data models (`models.dart`) and the SQLite database (`database.dart`). The app starts with no categories; everyone makes their own |
 | `state/` | `app_state.dart`: all sums (totals, chart slices, filters) in one place |
 | `filters/` | Period chips, filter sheet, filter on/off banner. The first day of the week is set in `period.dart` |
-| `loans/` | The Loans tab and its add / edit sheet |
+| `loans/` | The Loans tab, its add / edit sheet, and "Move to Loans" for the entries of a category |
 | `screens/` | `home_screen.dart` (three tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management and the category picker |

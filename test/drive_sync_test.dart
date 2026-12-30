@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:halal_hisab/backup/drive_client.dart';
 import 'package:halal_hisab/data/database.dart';
 import 'package:halal_hisab/data/models.dart';
+import 'package:halal_hisab/loans/loan_drafts.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:halal_hisab/sync/drive_sync.dart';
 import 'package:path/path.dart' as p;
@@ -270,6 +271,114 @@ void main() {
     await DriveSync.of(pc).syncNow();
     expect(pc.allTransactions, isEmpty);
     expect(pc.categories, isEmpty);
+  });
+
+  group('entries moved into Loans', () {
+    late AppState phone;
+    late AppState pc;
+
+    /// Moves the whole "Lend" category, as the page does.
+    Future<LoanMove> move(AppState s, {bool split = false}) async {
+      final id = s.categories.firstWhere((c) => c.name == 'Lend').id!;
+      final d = LoanDrafts(s.entriesOf(id), categoryName: (t) => s.categoryName(t.categoryId));
+      if (split) {
+        for (final x in d.list.where((x) => x.back != null).toList()) {
+          d.split(x);
+        }
+      }
+      return (await s.moveToLoans([for (final x in d.list) ...x.entries], [for (final x in d.list) x.toLoan()]))!;
+    }
+
+    Future<void> sync() async {
+      for (final s in [phone, pc, phone, pc]) {
+        await DriveSync.of(s).syncNow();
+      }
+    }
+
+    String view(AppState s) => ([
+      for (final t in s.allTransactions) 'txn ${t.note} ${t.signedAmount}',
+      for (final l in s.loans) 'loan ${l.name} ${l.signedAmount} ${l.paid}',
+    ]..sort()).join(', ');
+
+    /// Both devices have: Karim 5,000 taken and paid back, Sohel 2,000 given, Food 100.
+    setUp(() async {
+      phone = await device('phone');
+      pc = await device('pc');
+      final lend = await phone.addCategory('Lend');
+      final food = await phone.addCategory('Food');
+      Future<void> add(TxCategory c, TxType type, int amount, int month, String note) => phone.addTxn(
+        Txn(
+          type: type,
+          amount: amount,
+          dateTime: DateTime(2026, month, 1, 10),
+          categoryId: c.id!,
+          note: note,
+          createdAt: DateTime(2026, month, 1, 10),
+        ),
+      );
+      await add(lend, TxType.credit, 5000, 1, 'Karim');
+      await add(lend, TxType.debit, 5000, 2, 'Karim');
+      await add(lend, TxType.debit, 2000, 3, 'Sohel');
+      await add(food, TxType.debit, 100, 4, 'Rice');
+      await DriveSync.of(phone).enable();
+      await DriveSync.of(pc).enable();
+      await sync();
+      expect(pc.allTransactions, hasLength(4));
+      expect(pc.balance, -2100);
+    });
+
+    const moved = 'loan Karim 5000 true, loan Sohel -2000 false, txn Rice -100';
+
+    test('the move and its undo reach the other device', () async {
+      final m = await move(phone);
+      await sync();
+      expect(view(phone), moved);
+      expect(view(pc), moved);
+      expect(pc.balance, -2100);
+      await phone.undoMoveToLoans(m);
+      await sync();
+      expect(phone.allTransactions, hasLength(4));
+      expect(view(pc), view(phone));
+      expect(pc.loans, isEmpty);
+      expect(pc.balance, -2100);
+    });
+
+    test('moved on both devices before they sync: one loan each, not two', () async {
+      await move(phone);
+      await move(pc);
+      await sync();
+      expect(view(phone), moved);
+      expect(view(pc), moved);
+    });
+
+    test('moved on both, on one of them with the repayment split off: the balance is still right', () async {
+      await move(phone);
+      await move(pc, split: true);
+      await sync();
+      expect(view(phone), view(pc));
+      expect(phone.balance, -2100);
+      expect(pc.balance, -2100);
+      expect(phone.allTransactions, hasLength(1));
+    });
+
+    test('an entry edited on the other device meanwhile does not count twice', () async {
+      await move(phone);
+      final t = pc.allTransactions.firstWhere((t) => t.note == 'Sohel');
+      await pc.updateTxn(t.copyWith(note: 'Sohel Rana'));
+      await sync();
+      expect(view(phone), moved);
+      expect(view(pc), moved);
+      expect(pc.balance, -2100);
+    });
+
+    test('a new entry in the category on the other device stays an entry', () async {
+      await move(phone);
+      final lend = pc.categories.firstWhere((c) => c.name == 'Lend');
+      await pc.addTxn(entry(lend.id!, 300, note: 'Rafiq'));
+      await sync();
+      expect(view(phone), 'loan Karim 5000 true, loan Sohel -2000 false, txn Rafiq -300, txn Rice -100');
+      expect(view(pc), view(phone));
+    });
   });
 
   test('loans reach the other device: new, paid, edited, deleted and undone', () async {

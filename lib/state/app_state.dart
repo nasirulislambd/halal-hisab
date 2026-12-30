@@ -492,6 +492,42 @@ class AppState extends ChangeNotifier {
     await addLoan(l);
   }
 
+  /// The transactions of a category and its sub-categories.
+  List<Txn> entriesOf(int categoryId) {
+    final ids = withSubs([categoryId]);
+    return _all.where((t) => ids.contains(t.categoryId)).toList();
+  }
+
+  /// Turns transactions into loans in one step. Returns what "Undo" needs, or null (and nothing
+  /// changed) if one of the transactions was changed or deleted meanwhile, by sync for example.
+  Future<LoanMove?> moveToLoans(List<Txn> txns, List<Loan> made) async {
+    bool same(Txn a, Txn b) =>
+        a.uid == b.uid &&
+        a.type == b.type &&
+        a.amount == b.amount &&
+        a.dateTime == b.dateTime &&
+        a.categoryId == b.categoryId &&
+        a.note == b.note;
+    final now = {for (final t in _all) t.id: t};
+    if (txns.any((t) => now[t.id] == null || !same(t, now[t.id]!))) return null;
+    final before = {for (final l in _loans) l.id};
+    if (!await db.moveTxnsToLoans([for (final t in txns) t.id!], made)) return null;
+    final ids = {for (final t in txns) t.id};
+    _all.removeWhere((t) => ids.contains(t.id));
+    _loans = await db.loans();
+    _sortLoans();
+    _changed();
+    return LoanMove(txns, [
+      for (final l in _loans)
+        if (!before.contains(l.id)) l.id!,
+    ]);
+  }
+
+  Future<void> undoMoveToLoans(LoanMove m) async {
+    await db.undoMoveToLoans(m.loanIds, m.txns);
+    await load();
+  }
+
   // ---------------- categories ----------------
   /// Splits "Transport › Rickshaw" into ("Transport", "Rickshaw"); a plain name gives (name, null).
   static (String, String?) splitPath(String label) {
@@ -654,6 +690,13 @@ class AppState extends ChangeNotifier {
 
   /// Re-read everything after an import/restore.
   Future<void> reload() => load();
+}
+
+/// What "Undo" after "Move to Loans" needs.
+class LoanMove {
+  const LoanMove(this.txns, this.loanIds);
+  final List<Txn> txns;
+  final List<int> loanIds;
 }
 
 /// Gives access to AppState from anywhere in the widget tree.

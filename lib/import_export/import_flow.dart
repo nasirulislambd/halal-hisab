@@ -151,12 +151,12 @@ Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, 
                           ? ''
                           : b.loans?.isEmpty ?? false
                           ? tr(
-                              '\n\nফাইলে কোনো ধার নেই, তাই Loans-এর ${nd(state.loans.length)}টি ধারও মুছে যাবে।',
+                              '\n\nফাইলে কোনো ধার নেই, তাই দেনা-পাওনার ${nd(state.loans.length)}টি ধারও মুছে যাবে।',
                               '\n\nYour ${loanCount(state.loans.length)} will be deleted too: the file has none.',
                             )
                           : b.loans != null
                           ? tr(
-                              '\n\nLoans-এর ${nd(state.loans.length)}টি ধারও ফাইলের ধার দিয়ে বদলে যাবে।',
+                              '\n\nদেনা-পাওনার ${nd(state.loans.length)}টি ধারও ফাইলের ধার দিয়ে বদলে যাবে।',
                               '\n\nYour ${loanCount(state.loans.length)} will be replaced by the loans in the file too.',
                             )
                           : tr(

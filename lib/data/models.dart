@@ -185,12 +185,17 @@ class Loan {
     this.source = 'manual',
     required this.createdAt,
     this.uid,
+    this.from = const [],
   });
 
   final int? id;
 
   /// The same loan on every device, for Google Drive sync and backups.
   final String? uid;
+
+  /// The uids of the transactions it was made from ("Move to Loans"). Sync uses them so that the
+  /// same money is never both a transaction and a loan.
+  final List<String> from;
   final LoanSide side;
 
   /// Who the money came from or went to
@@ -234,6 +239,7 @@ class Loan {
   }) => Loan(
     id: id ?? this.id,
     uid: uid ?? this.uid,
+    from: from,
     side: side ?? this.side,
     name: name ?? this.name,
     amount: amount ?? this.amount,
@@ -255,11 +261,13 @@ class Loan {
     'source': source,
     'created_at': createdAt.millisecondsSinceEpoch,
     if (uid != null) 'uid': uid,
+    'moved_from': from.join(' '),
   };
 
   static Loan fromDb(Map<String, Object?> m) => Loan(
     id: m['id'] as int,
     uid: m['uid'] as String?,
+    from: splitUids(m['moved_from']),
     side: LoanSide.fromDb(m['side'] as int),
     name: m['name'] as String,
     amount: m['amount'] as int,
@@ -270,3 +278,6 @@ class Loan {
     createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
   );
 }
+
+/// "uid1 uid2" -> [uid1, uid2]
+List<String> splitUids(Object? v) => v is String && v.isNotEmpty ? v.split(' ') : const [];
