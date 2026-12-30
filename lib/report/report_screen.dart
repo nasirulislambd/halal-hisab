@@ -189,12 +189,11 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _pickCategories() async {
-    final s = AppScope.read(context);
     final result = await showModalBottomSheet<Set<int>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _CategoryMultiPicker(all: s.categoriesByUsage(), initial: cats, usage: s.usage),
+      builder: (_) => _CategoryMultiPicker(initial: cats),
     );
     if (result != null) _changed(() => cats = result);
   }
@@ -437,10 +436,8 @@ class _ReportScreenState extends State<ReportScreen> {
 }
 
 class _CategoryMultiPicker extends StatefulWidget {
-  const _CategoryMultiPicker({required this.all, required this.initial, required this.usage});
-  final List<TxCategory> all;
+  const _CategoryMultiPicker({required this.initial});
   final Set<int> initial;
-  final Map<int, int> usage;
 
   @override
   State<_CategoryMultiPicker> createState() => _CategoryMultiPickerState();
@@ -458,9 +455,6 @@ class _CategoryMultiPickerState extends State<_CategoryMultiPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final q = search.text.trim().toLowerCase();
-    final state = AppScope.of(context);
-    final list = widget.all.where((c) => q.isEmpty || state.categoryLabel(c).toLowerCase().contains(q)).toList();
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.8,
       child: Column(
@@ -491,18 +485,11 @@ class _CategoryMultiPickerState extends State<_CategoryMultiPicker> {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: CategoryTree(
+              query: search.text,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              children: [
-                for (final c in list)
-                  CheckboxListTile(
-                    title: Text(state.categoryLabel(c), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    secondary: Text(nd(widget.usage[c.id] ?? 0)),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: sel.contains(c.id),
-                    onChanged: (v) => setState(() => v == true ? sel.add(c.id!) : sel.remove(c.id)),
-                  ),
-              ],
+              selected: sel,
+              onChanged: (s) => setState(() => sel = s),
             ),
           ),
           SafeArea(
