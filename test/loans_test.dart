@@ -172,13 +172,11 @@ void main() {
     period(s, DateTime(2000), DateTime(2026, 6, 30));
     expect(s.balance, 1100000);
 
-    // A filter on dates only is a period too; one on category or note shows matching entries only.
+    // A filter shows matching entries only.
     s.setPeriod(const PeriodSelection(PeriodKind.all));
-    s.setFilter(FilterCriteria(useDate: true, to: DateTime(2026, 6, 30)));
-    expect(s.balance, 1100000);
-    s.setFilter(const FilterCriteria(useNote: true, note: 'x'));
+    s.setFilter(const FilterCriteria(search: 'x'));
     expect(s.balance, 0);
-    s.setFilter(const FilterCriteria(useType: true, type: TypeFilter.debit));
+    s.setFilter(const FilterCriteria(type: TypeFilter.debit));
     expect(s.balance, -400000);
     await s.db.db.close();
   });
@@ -222,7 +220,7 @@ void main() {
         expect((again.added, again.addedLoans, again.skippedLoans), (0, 0, 2));
 
         // "Undo this import" takes both away
-        expect(await svc.undoImport(r.source), 4);
+        expect((await svc.undoImport(r.source)).removed, 4);
         expect(b.loans, isEmpty);
         await b.db.db.close();
       }

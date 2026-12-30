@@ -277,8 +277,11 @@ class SyncLoan {
 }
 
 class SyncFormatException implements Exception {
-  SyncFormatException(this.message, {this.tooNew = false});
+  SyncFormatException(this.message, {this.tooNew = false, this.damaged = false});
   final String message;
+
+  /// Cannot be read at all: empty, or cut off.
+  final bool damaged;
 
   /// Made by a newer version of the app.
   final bool tooNew;
@@ -310,9 +313,19 @@ class SyncSnapshot {
   static const uncategorizedUid = 'uncategorized';
 
   int get liveTxnCount => txns.values.where((t) => !t.del).length;
+
+  /// The time of the last change in it.
+  int get newest => [
+    for (final c in cats.values) c.upd,
+    for (final t in txns.values) t.upd,
+    for (final l in loans.values) l.upd,
+  ].fold(0, (a, b) => a > b ? a : b);
+
   int get liveCatCount => cats.values.where((c) => !c.del).length;
   int get liveLoanCount => loans.values.where((l) => !l.del).length;
-  bool get isEmpty => liveTxnCount == 0 && liveCatCount == 0 && liveLoanCount == 0;
+
+  /// How many entries it has: transactions and loans.
+  int get entryCount => liveTxnCount + liveLoanCount;
 
   /// The same data always gives the same text (records sorted by uid), so two copies
   /// can be compared and hashed.
@@ -338,7 +351,7 @@ class SyncSnapshot {
     try {
       j = jsonDecode(text);
     } catch (_) {
-      throw SyncFormatException('The sync file in Drive is damaged');
+      throw SyncFormatException('The sync file in Drive is damaged', damaged: true);
     }
     if (j is! Map || j['format'] != format) throw SyncFormatException('Not a Halal Hisab sync file');
     final v = j['version'];
@@ -396,6 +409,105 @@ class SyncSnapshot {
       if (!_resolveOnce()) break;
     }
     return this;
+  }
+
+  /// What this device ([here]) and Drive ([there]) both have, but as separate records: typed,
+  /// imported or restored on each before sync was turned on. Only an entry that the other side has
+  /// never seen counts, and each one pairs with one at most: two equal entries on one side and one
+  /// on the other are one pair and one more.
+  static SyncTwins twins(SyncSnapshot here, SyncSnapshot there) {
+    final out = SyncTwins();
+    final hereTxns = [
+      for (final t in here.txns.values)
+        if (!t.del && !there.txns.containsKey(t.uid)) t,
+    ];
+    final thereTxns = [
+      for (final t in there.txns.values)
+        if (!t.del && !here.txns.containsKey(t.uid)) t,
+    ];
+    final hereLoans = [
+      for (final l in here.loans.values)
+        if (!l.del && !there.loans.containsKey(l.uid)) l,
+    ];
+    final thereLoans = [
+      for (final l in there.loans.values)
+        if (!l.del && !here.loans.containsKey(l.uid)) l,
+    ];
+    _pairs(hereTxns, thereTxns, here._txnKey, there._txnKey, (a, b) => out.here.add(a.uid));
+    _pairs(hereLoans, thereLoans, _loanKey, _loanKey, (a, b) => out.here.add(a.uid));
+
+    // Moved into Loans on one side, still transactions on the other: the loan stays.
+    final hereLeft = hereTxns.where((t) => !out.here.contains(t.uid)).toList();
+    for (final l in thereLoans) {
+      if (l.from.isEmpty || l.from.any(here.txns.containsKey)) continue;
+      out.here.addAll(_takeMoved(l, hereLeft).map((t) => t.uid));
+    }
+    final thereLeft = [...thereTxns];
+    _pairs(hereTxns, thereTxns, here._txnKey, there._txnKey, (a, b) => thereLeft.remove(b));
+    for (final l in hereLoans) {
+      if (out.here.contains(l.uid) || l.from.isEmpty || l.from.any(there.txns.containsKey)) continue;
+      out.there.addAll(_takeMoved(l, thereLeft).map((t) => t.uid));
+    }
+    return out;
+  }
+
+  static void _pairs<T>(
+    List<T> a,
+    List<T> b,
+    String Function(T) keyA,
+    String Function(T) keyB,
+    void Function(T, T) on,
+  ) {
+    final left = <String, List<T>>{};
+    for (final y in b) {
+      (left[keyB(y)] ??= []).add(y);
+    }
+    for (final x in a) {
+      final l = left[keyA(x)];
+      if (l != null && l.isNotEmpty) on(x, l.removeAt(0));
+    }
+  }
+
+  static String _day(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${d.year}-${d.month}-${d.day}';
+  }
+
+  static String _norm(String s) => s.trim().toLowerCase();
+
+  String _txnKey(SyncTxn t) {
+    final c = cats[t.cat], p = cats[c?.parent];
+    return jsonEncode([t.type, t.amount, t.date ~/ 60000, _norm(p?.name ?? ''), _norm(c?.name ?? ''), _norm(t.note)]);
+  }
+
+  static String _loanKey(SyncLoan l) =>
+      jsonEncode([l.side, l.amount, _day(l.date), l.paid == null ? '' : _day(l.paid!), _norm(l.name), _norm(l.note)]);
+
+  /// The transactions in [left] that became [l], taken out of [left]. All of them or none: a loan
+  /// joined with its repayment stands for two.
+  static List<SyncTxn> _takeMoved(SyncLoan l, List<SyncTxn> left) {
+    final name = _norm(l.name), text = l.note.toLowerCase();
+    SyncTxn? find(int type, int day) => left
+        .where(
+          (t) =>
+              t.type == type &&
+              t.amount == l.amount &&
+              _day(t.date) == _day(day) &&
+              (t.note.trim().isEmpty || _norm(t.note) == name || text.contains(_norm(t.note))),
+        )
+        .firstOrNull;
+    final first = find(l.side == 0 ? 1 : 0, l.date);
+    if (first == null) return const [];
+    if (l.from.length < 2 || l.paid == null) {
+      left.remove(first);
+      return [first];
+    }
+    final back = find(l.side == 0 ? 0 : 1, l.paid!);
+    if (back == null) return const [];
+    left
+      ..remove(first)
+      ..remove(back);
+    return [first, back];
   }
 
   /// Follows "merged into" links to the category that is left.
@@ -506,4 +618,15 @@ class SyncSnapshot {
     }
     return changed;
   }
+}
+
+/// The same money as separate records on both sides (see [SyncSnapshot.twins]).
+class SyncTwins {
+  /// Records of this device that Drive has too
+  final here = <String>{};
+
+  /// Transactions in Drive that are loans on this device
+  final there = <String>{};
+
+  int get count => here.length + there.length;
 }

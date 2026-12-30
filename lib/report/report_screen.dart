@@ -6,6 +6,7 @@ import '../categories/category_tree.dart';
 import '../data/models.dart';
 import '../filters/filter_criteria.dart';
 import '../filters/period.dart';
+import '../filters/period_bar.dart';
 import '../l10n/lang.dart';
 import '../platform/files.dart';
 import '../platform/open_file.dart';
@@ -18,7 +19,7 @@ import '../widgets/glass.dart';
 import 'report_renderer.dart';
 import 'report_xlsx.dart';
 
-enum _Range { current, all, custom }
+enum _Range { current, all, taxYear, custom }
 
 enum _Format { pdf, excel }
 
@@ -33,8 +34,8 @@ class ReportScreen extends StatefulWidget {
 
 class _ReportScreenState extends State<ReportScreen> {
   _Range range = _Range.current;
-  DateTime? from;
-  DateTime? to;
+  PeriodSelection taxYear = const PeriodSelection(PeriodKind.taxYear);
+  PeriodSelection dates = PeriodSelection(PeriodKind.custom, customTo: DateTime.now());
   TypeFilter type = TypeFilter.both;
   Set<int> cats = {}; // empty = all
   bool byCategory = false;
@@ -46,14 +47,6 @@ class _ReportScreenState extends State<ReportScreen> {
   int pages = 0;
   String fileName = '';
 
-  @override
-  void initState() {
-    super.initState();
-    final now = DateTime.now();
-    from = DateTime(now.year, now.month, 1);
-    to = now;
-  }
-
   void _changed(VoidCallback f) => setState(() {
     f();
     pdf = null;
@@ -62,7 +55,8 @@ class _ReportScreenState extends State<ReportScreen> {
   DateWindow _window(AppState s) => switch (range) {
     _Range.current => s.window,
     _Range.all => const DateWindow(null, null),
-    _Range.custom => PeriodSelection(PeriodKind.custom, customFrom: from, customTo: to).window(),
+    _Range.taxYear => taxYear.window(),
+    _Range.custom => dates.window(),
   };
 
   /// Loans go in unless the report shows only some of the transactions (same as the Overview's balance).
@@ -84,6 +78,7 @@ class _ReportScreenState extends State<ReportScreen> {
   String _rangeText(AppState s) => switch (range) {
     _Range.current => s.window.describe(),
     _Range.all => tr('সব সময়', 'All time'),
+    _Range.taxYear => '${tr('আয়কর বছর', 'Tax year')} ${_window(s).describe()}',
     _Range.custom => _window(s).describe(),
   };
 
@@ -117,6 +112,7 @@ class _ReportScreenState extends State<ReportScreen> {
         groupByCategory: byCategory,
         loans: _withLoans(s) ? s.loans : const [],
         window: _window(s),
+        opening: s.openingOf(_window(s), everything: _withLoans(s)),
       );
       final now = DateTime.now();
       final stamp = '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
@@ -182,20 +178,8 @@ class _ReportScreenState extends State<ReportScreen> {
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _pickRange() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(now.year + 5),
-      initialDateRange: DateTimeRange(start: from ?? now, end: to ?? now),
-      helpText: tr('তারিখ বাছাই করুন', 'Choose dates'),
-    );
-    if (picked != null) {
-      _changed(() {
-        from = picked.start;
-        to = picked.end;
-      });
-    }
+    final picked = await showDatesSheet(context, dates);
+    if (picked != null) _changed(() => dates = picked);
   }
 
   Future<void> _pickCategories() async {
@@ -260,8 +244,9 @@ class _ReportScreenState extends State<ReportScreen> {
                     values: _Range.values,
                     selected: range,
                     label: (r) => switch (r) {
-                      _Range.current => tr('এখন যা দেখছেন', 'Current view'),
+                      _Range.current => tr('এখনকার', 'Current'),
                       _Range.all => tr('সব সময়', 'All time'),
+                      _Range.taxYear => tr('আয়কর বছর', 'Tax year'),
                       _Range.custom => tr('তারিখ বাছুন', 'Pick dates'),
                     },
                     onChanged: (r) => _changed(() => range = r),
@@ -270,14 +255,26 @@ class _ReportScreenState extends State<ReportScreen> {
                   const SizedBox(height: 12),
                   if (range == _Range.current)
                     Text(
-                      [_rangeText(s), if (_filterText(s).isNotEmpty) _filterText(s)].join('\n'),
+                      [
+                        '${tr('Overview-এ এখন যা দেখছেন', 'What the Overview shows now')}: ${_rangeText(s)}',
+                        if (_filterText(s).isNotEmpty) _filterText(s),
+                      ].join('\n'),
                       style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                     )
                   else if (range == _Range.custom)
                     OutlinedButton.icon(
                       onPressed: _pickRange,
                       icon: const Icon(Icons.date_range_rounded, size: 18),
-                      label: Text('${fmtDate(from!)}  –  ${fmtDate(to!)}'),
+                      label: Text(_window(s).describe()),
+                    )
+                  else if (range == _Range.taxYear)
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(_window(s).describe(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                        TaxYearArrows(selection: taxYear, onChanged: (t) => _changed(() => taxYear = t)),
+                      ],
                     )
                   else
                     Text(

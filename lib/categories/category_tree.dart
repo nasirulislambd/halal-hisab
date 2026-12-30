@@ -19,12 +19,13 @@ class CategoryGroup {
 
 /// Main categories, most used first, each with its own sub-categories. With a [query], only
 /// what it finds: a main category brings all its sub-categories, a sub-category its main one.
-List<CategoryGroup> categoryGroups(AppState state, [String query = '']) {
+/// With [type], what is used most for that type comes first.
+List<CategoryGroup> categoryGroups(AppState state, [String query = '', TxType? type]) {
   final q = query.trim().toLowerCase();
   bool hit(String s) => s.toLowerCase().contains(q);
   final groups = <CategoryGroup>[];
-  for (final m in state.mainCategoriesByUsage()) {
-    final subs = state.subsByUsage(m.id!).where((c) => !c.archived).toList();
+  for (final m in state.mainCategoriesByUsage(type)) {
+    final subs = state.subsByUsage(m.id!, type).where((c) => !c.archived).toList();
     if (m.archived && subs.isEmpty) continue;
     if (q.isEmpty) {
       groups.add(CategoryGroup(m, subs));

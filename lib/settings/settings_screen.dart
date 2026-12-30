@@ -7,6 +7,7 @@ import '../security/lock_settings.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
+import 'trash_screen.dart';
 
 /// Shown in Settings. test/app_version_test.dart fails when it differs from pubspec.yaml,
 /// so it cannot be forgotten again.
@@ -73,6 +74,22 @@ class SettingsScreen extends StatelessWidget {
           ),
           SectionLabel(tr('অ্যাপ লক', 'App lock')),
           LockSettingsCard(lock: AppLock.of(state.db)),
+          SectionLabel(tr('মোছা হিসাব', 'Deleted entries')),
+          SoftCard(
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+              leading: const Icon(Icons.delete_outline_rounded, color: AppColors.brandGreen),
+              title: Text(tr('ট্রাশ', 'Trash'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                tr(
+                  'মোছা লেনদেন ও ধার ৩০ দিন পর্যন্ত ফিরিয়ে আনুন',
+                  'Restore deleted transactions and loans for 30 days',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+            ),
+          ),
           SectionLabel(tr('গোপনীয়তা ও নিরাপত্তা', 'Privacy & security')),
           SoftCard(
             padding: const EdgeInsets.all(18),

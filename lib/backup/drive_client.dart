@@ -77,29 +77,12 @@ class DriveAuth {
     }
   }
 
-  /// Turns off the Google permission when neither backup nor sync uses it any more.
+  /// This device forgets its sign-in, when neither backup nor sync uses it any more. The permission
+  /// at Google stays: it belongs to the account, so taking it back would sign the user's other
+  /// devices out too. (Android keeps no sign-in of its own: Google Play services has it.)
   static Future<void> signOut() async {
     if (isWeb) return WebAuth.signOut();
     if (isDesktop) return DesktopAuth.signOut();
-    final auth = await authorize(interactive: false);
-    if (auth.token != null) await revoke(auth.token!);
-  }
-
-  /// Tells Google to forget the permission.
-  static Future<void> revoke(String token) async {
-    final c = DriveHttp();
-    try {
-      await c.send(
-        'POST',
-        Uri.parse('https://oauth2.googleapis.com/revoke'),
-        {'content-type': 'application/x-www-form-urlencoded'},
-        utf8.encode('token=${Uri.encodeQueryComponent(token)}'),
-      );
-    } catch (_) {
-      // not important if it fails
-    } finally {
-      c.close();
-    }
   }
 }
 

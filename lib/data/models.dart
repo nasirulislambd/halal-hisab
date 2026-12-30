@@ -3,6 +3,8 @@
 /// maps straight onto one Txn: Type = category, negative = expense.
 library;
 
+import 'dart:convert';
+
 import '../l10n/lang.dart';
 
 enum TxType {
@@ -281,3 +283,45 @@ class Loan {
 
 /// "uid1 uid2" -> [uid1, uid2]
 List<String> splitUids(Object? v) => v is String && v.isNotEmpty ? v.split(' ') : const [];
+
+/// A deleted transaction or loan that can still be restored (Settings > Trash).
+class TrashItem {
+  TrashItem({required this.uid, required this.kind, required this.group, required this.deletedAt, required this.data});
+
+  final String uid;
+
+  /// 'txn', 'loan', or 'cat' (a category; only in a [group])
+  final String kind;
+
+  /// '' = deleted one by one; otherwise the import whose "Replace all" took it away
+  final String group;
+  final DateTime deletedAt;
+
+  /// The database row as it was
+  final Map<String, Object?> data;
+
+  bool get isLoan => kind == 'loan';
+  int get amount => data['amount'] as int;
+  DateTime get date => DateTime.fromMillisecondsSinceEpoch(data['date_time'] as int);
+  String get note => (data['note'] as String?) ?? '';
+  LoanSide get side => LoanSide.fromDb(data['side'] as int);
+
+  /// What it did to the balance when it was made: + money in, − money out
+  int get signedAmount {
+    final moneyIn = isLoan ? side == LoanSide.taken : data['type'] == TxType.credit.dbValue;
+    return moneyIn ? amount : -amount;
+  }
+
+  /// The loan's name, or "Transport › Rickshaw"
+  String get title => isLoan
+      ? data['name'] as String
+      : [data['parent_name'], data['cat_name']].whereType<String>().join(categoryPathSeparator);
+
+  static TrashItem fromDb(Map<String, Object?> m) => TrashItem(
+    uid: m['uid'] as String,
+    kind: m['kind'] as String,
+    group: m['grp'] as String,
+    deletedAt: DateTime.fromMillisecondsSinceEpoch(m['deleted_at'] as int),
+    data: (jsonDecode(m['data'] as String) as Map).cast<String, Object?>(),
+  );
+}

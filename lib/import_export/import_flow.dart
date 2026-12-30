@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
+import '../sync/drive_sync.dart';
 import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
@@ -69,9 +70,15 @@ Future<bool> confirmAndImport(BuildContext context, String name, ImportBundle bu
           TextButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              final n = await svc.undoImport(r.source);
+              final u = await svc.undoImport(r.source);
               messenger.showSnackBar(
-                SnackBar(content: Text(tr('${nd(n)}টি এন্ট্রি ফেরত নেওয়া হয়েছে', '$n entries removed'))),
+                SnackBar(
+                  content: Text(
+                    mode == ImportMode.replace
+                        ? tr('আগের সব হিসাব ফিরে এসেছে', 'Everything from before is back')
+                        : tr('${nd(u.removed)}টি এন্ট্রি ফেরত নেওয়া হয়েছে', '${u.removed} entries removed'),
+                  ),
+                ),
               );
             },
             child: Text(tr('এই ইমপোর্ট ফেরত নিন', 'Undo this import')),
@@ -121,68 +128,79 @@ Future<ImportMode?> _preview(BuildContext context, String name, ImportBundle b, 
               for (final e in b.errors.take(5)) Text(e, style: const TextStyle(fontSize: 12)),
             ],
             const SizedBox(height: 12),
-            Text(
-              tr(
-                '"মিশিয়ে নিন" = এখনকার ডাটা থাকবে, নতুনগুলো যোগ হবে।\n'
-                    '"সব বদলে দিন" = এখনকার সব মুছে শুধু ফাইলের ডাটা থাকবে (ফোন বদলের পর রিস্টোরের জন্য)।',
-                '"Merge" = keep current data and add the new rows.\n'
-                    '"Replace all" = delete current data and keep only the file (for restoring on a new phone).',
+            if (b.isBackup)
+              Text(
+                tr(
+                  '"মিশিয়ে নিন" = এখনকার ডাটা থাকবে, নতুনগুলো যোগ হবে।\n'
+                      '"সব বদলে দিন" = এখনকার সব মুছে শুধু ফাইলের ডাটা থাকবে (ফোন বদলের পর রিস্টোরের জন্য)।',
+                  '"Merge" = keep current data and add the new rows.\n'
+                      '"Replace all" = delete current data and keep only the file (for restoring on a new phone).',
+                ),
+                style: const TextStyle(fontSize: 13),
               ),
-              style: const TextStyle(fontSize: 13),
-            ),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('বাতিল', 'Cancel'))),
-        TextButton(
-          onPressed: () async {
-            final sure = await showDialog<bool>(
-              context: ctx,
-              builder: (c2) => AlertDialog(
-                title: Text(tr('সব বদলে দেবেন?', 'Replace everything?')),
-                content: Text(
-                  tr(
-                        'ফোনের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। (নিরাপত্তার জন্য অ্যাপের ভেতরে একটা কপি রাখা হবে।)',
-                        'All current transactions and categories on this phone will be deleted. (A safety copy is kept inside the app.)',
-                      ) +
-                      // Only a backup that carries loans replaces them.
-                      (state.loans.isEmpty
-                          ? ''
-                          : b.loans?.isEmpty ?? false
-                          ? tr(
-                              '\n\nফাইলে কোনো ধার নেই, তাই দেনা-পাওনার ${nd(state.loans.length)}টি ধারও মুছে যাবে।',
-                              '\n\nYour ${loanCount(state.loans.length)} will be deleted too: the file has none.',
-                            )
-                          : b.loans != null
-                          ? tr(
-                              '\n\nদেনা-পাওনার ${nd(state.loans.length)}টি ধারও ফাইলের ধার দিয়ে বদলে যাবে।',
-                              '\n\nYour ${loanCount(state.loans.length)} will be replaced by the loans in the file too.',
-                            )
-                          : tr(
-                              '\n\nএই ফাইলে ধারের হিসাব রাখা হয় না, তাই আপনার ধারগুলো যেমন আছে তেমনই থাকবে।',
-                              '\n\nThis file does not carry loans, so your loans stay as they are.',
-                            )),
-                ),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(c2, false), child: Text(tr('না', 'No'))),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.ink,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(96, 44),
-                    ),
-                    onPressed: () => Navigator.pop(c2, true),
-                    child: Text(tr('হ্যাঁ, বদলে দিন', 'Yes, replace')),
+        if (b.isBackup)
+          TextButton(
+            onPressed: () async {
+              final sure = await showDialog<bool>(
+                context: ctx,
+                builder: (c2) => AlertDialog(
+                  title: Text(tr('সব বদলে দেবেন?', 'Replace everything?')),
+                  content: Text(
+                    tr(
+                          'এই ডিভাইসের এখনকার সব লেনদেন ও ক্যাটাগরি মুছে যাবে। ভুল হলে ৩০ দিনের মধ্যে সেটিংসের ট্রাশ থেকে সব ফেরত আনা যাবে।',
+                          'All current transactions and categories on this device will be deleted. If it was a mistake, you can bring everything back from Settings > Trash for 30 days.',
+                        ) +
+                        (DriveSync.of(state).enabled
+                            ? tr(
+                                '\n\nসিঙ্ক চালু আছে, তাই আপনার অন্য ডিভাইসেও একই বদল হবে।',
+                                '\n\nSync is on, so your other devices will change in the same way.',
+                              )
+                            : '') +
+                        // Only a backup that carries loans replaces them.
+                        (state.loans.isEmpty
+                            ? ''
+                            : b.loans?.isEmpty ?? false
+                            ? tr(
+                                '\n\nফাইলে কোনো ধার নেই, তাই দেনা-পাওনার ${nd(state.loans.length)}টি ধারও মুছে যাবে।',
+                                '\n\nYour ${loanCount(state.loans.length)} will be deleted too: the file has none.',
+                              )
+                            : b.loans != null
+                            ? tr(
+                                '\n\nদেনা-পাওনার ${nd(state.loans.length)}টি ধারও ফাইলের ধার দিয়ে বদলে যাবে।',
+                                '\n\nYour ${loanCount(state.loans.length)} will be replaced by the loans in the file too.',
+                              )
+                            : tr(
+                                '\n\nএই ফাইলে ধারের হিসাব রাখা হয় না, তাই আপনার ধারগুলো যেমন আছে তেমনই থাকবে।',
+                                '\n\nThis file does not carry loans, so your loans stay as they are.',
+                              )),
                   ),
-                ],
-              ),
-            );
-            if (sure == true && ctx.mounted) Navigator.pop(ctx, ImportMode.replace);
-          },
-          child: Text(tr('সব বদলে দিন', 'Replace all')),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(c2, false), child: Text(tr('না', 'No'))),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.ink,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(96, 44),
+                      ),
+                      onPressed: () => Navigator.pop(c2, true),
+                      child: Text(tr('হ্যাঁ, বদলে দিন', 'Yes, replace')),
+                    ),
+                  ],
+                ),
+              );
+              if (sure == true && ctx.mounted) Navigator.pop(ctx, ImportMode.replace);
+            },
+            child: Text(tr('সব বদলে দিন', 'Replace all')),
+          ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, ImportMode.merge),
+          child: Text(b.isBackup ? tr('মিশিয়ে নিন', 'Merge') : tr('যোগ করুন', 'Add')),
         ),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ImportMode.merge), child: Text(tr('মিশিয়ে নিন', 'Merge'))),
       ],
     ),
   );

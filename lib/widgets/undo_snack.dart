@@ -18,7 +18,20 @@ void showUndoSnack(ScaffoldMessengerState messenger, String message, VoidCallbac
       content: Text(message),
       duration: Duration(seconds: seconds),
       persist: false,
-      action: SnackBarAction(label: tr('আনডু', 'Undo'), onPressed: onUndo),
+      action: SnackBarAction(label: tr('ফেরত নিন', 'Undo'), onPressed: onUndo),
+    ),
+  );
+}
+
+/// A plain message (with a button if [action] is given) that closes by itself.
+void showInfoSnack(ScaffoldMessengerState messenger, String message, {int seconds = 3, SnackBarAction? action}) {
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      duration: Duration(seconds: seconds),
+      persist: false,
+      action: action,
     ),
   );
 }

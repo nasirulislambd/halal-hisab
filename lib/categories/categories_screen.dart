@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
+import '../widgets/undo_snack.dart';
 import 'category_dialogs.dart';
 
 /// Manage categories: add, rename, recolour, merge into another, delete.
@@ -352,17 +353,22 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       tr('মার্জ নিশ্চিত করুন', 'Confirm merge'),
       tr(
         '"${from.name}"-এর ${nd(uses)}টি লেনদেন "$intoName"-এ চলে যাবে এবং "${from.name}" মুছে যাবে।'
-            '${subs.isEmpty ? '' : ' এর ${nd(subs.length)}টি সাব-ক্যাটাগরি "$parentName"-এর ভিতরে যাবে।'}'
-            ' এটা ফেরত নেওয়া যাবে না।',
+            '${subs.isEmpty ? '' : ' এর ${nd(subs.length)}টি সাব-ক্যাটাগরি "$parentName"-এর ভিতরে যাবে।'}',
         '$uses transactions of "${from.name}" will move to "$intoName" and "${from.name}" will be deleted.'
-            '${subs.isEmpty ? '' : ' Its ${subs.length} sub-categories move inside "$parentName".'}'
-            ' This cannot be undone.',
+            '${subs.isEmpty ? '' : ' Its ${subs.length} sub-categories move inside "$parentName".'}',
       ),
       tr('মার্জ করুন', 'Merge'),
     );
     if (!ok || !mounted) return;
-    await state.mergeCategory(from.id!, into.id!);
-    _snack(tr('মার্জ হয়েছে', 'Merged'));
+    final messenger = ScaffoldMessenger.of(context);
+    final merged = await state.mergeCategory(from.id!, into.id!);
+    if (merged == null) return;
+    showUndoSnack(
+      messenger,
+      tr('"${from.name}" এখন "$intoName"-এর সাথে', '"${from.name}" merged into "$intoName"'),
+      () => state.undoMerge(merged),
+      seconds: 8,
+    );
   }
 
   void _snack(String m) {
