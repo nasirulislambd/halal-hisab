@@ -14,7 +14,6 @@ import 'package:flutter/foundation.dart';
 import '../import_export/backup_service.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
-import '../utils/bn_date.dart';
 import '../utils/fnv.dart';
 import 'drive_client.dart';
 import 'web_auth.dart';
@@ -133,6 +132,7 @@ class DriveBackup extends ChangeNotifier {
   /// Turns backup on: asks Google for permission (shows the account picker),
   /// then makes the first backup straight away.
   Future<(BackupOutcome, String?)> enable() async {
+    if (!_loaded) await load();
     final auth = await _auth(interactive: true);
     if (auth.status != DriveAuthStatus.ok || auth.token == null) {
       return (_authOutcome(auth.status), auth.message);
@@ -264,18 +264,5 @@ class DriveBackup extends ChangeNotifier {
       settings.folderId!,
     )).where((f) => f.name.endsWith('.json') && f.name != DriveClient.syncFileName).toList();
     return (files, client);
-  }
-
-  String statusLine() {
-    final s = settings;
-    if (!s.enabled)
-      return tr(
-        'বন্ধ আছে। চালু না করলে অ্যাপ ইন্টারনেটে যায় না।',
-        'Off. The app does not go online unless you turn this on.',
-      );
-    final last = s.last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(s.last!)}, ${fmtTime(s.last!)}';
-    final next = s.nextDue!;
-    final nextText = next.isBefore(DateTime.now()) ? tr('এখনই', 'now') : fmtDateLong(next);
-    return tr('শেষ ব্যাকআপ: $last\nপরের ব্যাকআপ: $nextText', 'Last backup: $last\nNext backup: $nextText');
   }
 }

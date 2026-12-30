@@ -53,7 +53,7 @@ Uint8List buildReportXlsx(ReportData d) {
   }
   final cats = byCat.entries.toList()..sort((a, b) => (b.value.$1 + b.value.$2).compareTo(a.value.$1 + a.value.$2));
 
-  final sum = XlsxSheet(tr('সারাংশ', 'Summary'), columnWidths: const [28, 14, 14, 14, 12])
+  final sum = XlsxSheet(tr('সারাংশ', 'Summary'), columnWidths: const [34, 14, 14, 14, 12])
     ..add([XlsxCell.bold(tr('হালাল হিসাব রিপোর্ট', 'Halal Hisab report'))])
     ..add([XlsxCell.text(tr('সময়', 'Period')), XlsxCell.text(d.rangeText)]);
   if (d.filterText.isNotEmpty) sum.add([XlsxCell.text(tr('ফিল্টার', 'Filter')), XlsxCell.text(d.filterText)]);
@@ -62,7 +62,14 @@ Uint8List buildReportXlsx(ReportData d) {
     ..add([XlsxCell.text(tr('মোট আয়', 'Total income')), XlsxCell.money(d.credit / 100)])
     ..add([XlsxCell.text(tr('মোট খরচ', 'Total expense')), XlsxCell.money(d.debit / 100)]);
   if (d.loans.isNotEmpty) sum.add([XlsxCell.text(tr('দেনা-পাওনা', 'Loans')), XlsxCell.money(d.loanBalance / 100)]);
-  sum.add([XlsxCell.text(tr('ব্যালেন্স', 'Balance')), XlsxCell.money(d.balance / 100)]);
+  if (d.opening == null) {
+    sum.add([XlsxCell.text(tr('ব্যালেন্স', 'Balance')), XlsxCell.money(d.balance / 100)]);
+  } else {
+    if (d.window.start != null) sum.add([XlsxCell.text(d.openingLabel), XlsxCell.money(d.opening! / 100)]);
+    sum
+      ..add([XlsxCell.text(tr('এই সময়ে', 'In this period')), XlsxCell.money(d.balance / 100)])
+      ..add([XlsxCell.bold(d.closingLabel), XlsxCell.money(d.closing / 100)]);
+  }
   if (d.loans.isNotEmpty) {
     sum
       ..add([

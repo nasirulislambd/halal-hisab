@@ -52,8 +52,8 @@ delivers the app's files, and the data is kept in the browser's own storage on t
    has its own storage, which iOS keeps (iOS can clear the data of a site used only in a
    Safari tab after 7 days of Safari use without visiting it). Data in a Safari tab and in
    the Home Screen app are separate.
-4. Turn on **⋯ → Sync phone & computer** (and/or Drive backup) with the same Google account
-   as the phone, so the data is also in your Drive.
+4. Turn on **⋯ → Google Drive** with the same Google account as the phone, so the data is also
+   in your Drive.
 
 Notes:
 
@@ -68,8 +68,9 @@ Notes:
 
 ## Sync between phone and computer
 
-**⋯ → Sync phone & computer**: turn it on in the phone app and in the Windows app (and in
-the web version on an iPhone, if you use it), with the same Google account. Then both always have the same data: whatever is added, changed or
+**⋯ → Google Drive → Turn on with Google**: do it in the phone app and in the Windows app (and in
+the web version on an iPhone, if you use it), with the same Google account. One sign-in turns on
+both sync and the automatic backup; each has its own switch afterwards. Then both always have the same data: whatever is added, changed or
 deleted on one appears on the other, within about a minute while both are online.
 
 * Both apps share one file in your Drive: `Halal Hisab Backup/halal_hisab_sync.json`.
@@ -113,8 +114,12 @@ deleted on one appears on the other, within about a minute while both are online
   filter count a main category together with its sub-categories. In the filter, the report
   and the category picker the arrow next to a main category opens its sub-categories, to pick just one of them.
 * The most used categories come first when adding an entry (recent use counts more).
-* Period chips (all time, which is where the app opens, this week, this month, last month, this year, last year, custom) and a filter
+* Period chips (all time, which is where the app opens, this week, this month, last month, tax year, this year, last year, custom) and a filter
   (income or expense, categories). A banner shows what is filtered, with × to clear it.
+* **The balance on any day**: with a period chosen, the card on the Overview shows the balance on its last
+  day, what there was at the start and what changed in between. **Tax year** (1 July to 30 June) opens on
+  the last one that is over, with arrows to the others. **Custom** goes from any day, or from the very
+  beginning, up to any day. The PDF and Excel reports have the same three lines.
 * Report as PDF or Excel (.xlsx), by date or by category. The Excel file imports back into the app.
 * **Loans** tab: money taken and given, each with a name, date and note. Tick a loan when it is
   paid back (the app asks the day); it stays in the list. Loans count in the balance, on the day
@@ -128,7 +133,8 @@ deleted on one appears on the other, within about a minute while both are online
 * **Trash** (⋯ → Settings → Trash): deleted transactions and loans can be restored for 30 days, and
   so can everything a "Replace all" import took away. A restored entry comes back on every synced
   device. The trash itself is kept on each device and is not part of the sync file or the backups.
-* **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly. An empty app never backs up.
+* **Automatic Google Drive backup** (⋯ → Google Drive): daily, every 3 days, weekly or monthly. An empty
+  app never backs up. **Restore an old backup** on the same page brings back any day kept in Drive.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
 * English and Bangla (with Bangla or English digits), light and dark theme.
@@ -176,7 +182,7 @@ Google only lets an app use Drive after it is registered. This is done once:
    * SHA-1: `5B:43:57:EF:43:A8:B5:5C:0D:3F:19:C4:E4:41:88:2D:E8:41:AC:72`
 
 Nothing has to be copied into the app: Google recognises it by the package name and the
-signing key. Then, in the app: **⋯ → Backup & restore → Back up to Drive**.
+signing key. Then, in the app: **⋯ → Google Drive → Turn on with Google**.
 
 ### For the Windows app (Drive backup and sync)
 
@@ -209,7 +215,7 @@ data protection (DPAPI), readable only by the same Windows user. While the Googl
     * **Create**, then copy the **Client ID** (a web app has no secret to keep).
 11. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository
     variable**: `GOOGLE_WEB_CLIENT_ID` = the Client ID (a secret with that name works too).
-12. Build again. The app shows the exact address to register under **⋯ → Backup & restore**
+12. Build again. The app shows the exact address to register under **⋯ → Google Drive**
     when the Google setup does not match.
 
 The web version uses Google's sign-in for browser apps: the page goes to Google's sign-in
@@ -270,7 +276,7 @@ in the same pull request.
 
 ## Bulk import (CSV, Excel, PDF)
 
-**⋯ → Backup & restore → Import from a file**, then pick the file:
+**⋯ → Files & import → Import from a file**, then pick the file:
 
 * A Halal Hisab JSON backup goes straight to the summary (merge or replace all).
 * Any other file opens the **Import transactions** screen. The app guesses which column
@@ -327,10 +333,10 @@ data, plus sample PDFs, into `tool/screens/`.
 | `screens/` | `home_screen.dart` (three tabs), `overview_screen.dart`, `transactions_screen.dart` |
 | `entry/` | Add / edit sheet (calculator, category chips, note suggestions) |
 | `categories/` | Category management, the category picker and the checklist with arrows (filter, report) |
-| `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
-| `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), its screen (`sync_screen.dart`) and the strip that tells when it has stopped (`sync_strip.dart`) |
+| `backup/` | Google Drive backup: REST client (`drive_client.dart`, HTTP in `drive_http_io.dart` / `drive_http_web.dart`) and schedule (`drive_backup.dart`), and the Google Drive page for sync, backup and restore (`drive_screen.dart`). Android sign-in is in `android/.../MainActivity.kt`; Windows sign-in (browser + DPAPI) in `desktop_auth.dart`; web sign-in (Google redirect, 1-hour token) in `web_auth_web.dart` |
+| `sync/` | Phone ↔ computer sync: the records and how two copies are combined (`sync_data.dart`), the sync itself (`drive_sync.dart`), the question of the first sync (`first_sync_dialog.dart`) and the strip that tells when it has stopped (`sync_strip.dart`) |
 | `platform/` | `isDesktop` / `isWeb`, where the database lives (`db_setup_*.dart`), saving / sharing files (`files_io.dart`, `files_web.dart`) and opening a saved file. Files ending in `_web.dart` are used only by the web version (conditional imports), so the APK and the Windows app do not grow |
-| `import_export/` | JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
+| `import_export/` | The Files & import page (`files_screen.dart`), JSON / CSV backup (`backup_service.dart`), bulk import: table readers (`table_import.dart`, `xlsx_reader.dart`, `pdf_text.dart`), column matching screen (`import_screen.dart`) |
 | `widgets/` | Glass cards and buttons (`glass.dart`), donut chart, category icon, opening / closing animation (`app_intro.dart`) |
 | `l10n/` | Language (English/Bangla) and Bangla digits |
 | `settings/` | Settings screen |

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../backup/drive_screen.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 import 'drive_sync.dart';
-import 'sync_screen.dart';
 
 /// Under the header when sync has stopped and will not start again by itself: the reason and one
 /// button. (No internet for a while is no reason: sync carries on by itself then.)
@@ -53,7 +53,7 @@ class SyncStrip extends StatelessWidget {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       // Signing in or trying again starts at once there.
-                      builder: (_) => SyncScreen(resume: sync.problem == SyncOutcome.tooNew ? null : 'sync_now'),
+                      builder: (_) => DriveScreen(resume: sync.problem == SyncOutcome.tooNew ? null : 'sync_now'),
                     ),
                   ),
                   child: Text(

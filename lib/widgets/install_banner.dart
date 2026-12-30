@@ -93,8 +93,8 @@ class _InstallBannerState extends State<InstallBanner> {
             const SizedBox(height: 4),
             Text(
               tr(
-                'আর নিশ্চিন্ত থাকতে মেনু › ব্যাকআপ ও রিস্টোর থেকে Google Drive ব্যাকআপ চালু রাখুন।',
-                'To be safe, also keep Google Drive backup on (menu › Backup & restore).',
+                'আর নিশ্চিন্ত থাকতে মেনু › Google Drive থেকে ব্যাকআপ চালু রাখুন।',
+                'To be safe, also keep Google Drive backup on (menu › Google Drive).',
               ),
               style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant, height: 1.4),
             ),

@@ -21,6 +21,7 @@ class ReportData {
     this.labels = const {},
     List<Loan> loans = const [],
     this.window = const DateWindow(null, null),
+    this.opening,
   }) : loans =
            loans
                .where(
@@ -48,7 +49,27 @@ class ReportData {
 
   /// The loans' part of the balance (see [Loan.balanceIn])
   int get loanBalance => loans.fold(0, (s, l) => s + l.balanceIn(window.contains));
+
+  /// Income − expense (and loans) in this period
   int get balance => credit - debit + loanBalance;
+
+  /// All the money there was before the period. null = the report is about all time, or shows only
+  /// some of the transactions, so there is no balance of a day to tell.
+  final int? opening;
+
+  /// All the money at the end of the period
+  int get closing => (opening ?? 0) + balance;
+
+  String get openingLabel =>
+      tr('শুরুতে ছিল (${fmtDateLong(window.start!)})', 'At the start (${fmtDateLong(window.start!)})');
+  String get closingLabel => balanceLabel(window);
+
+  /// "Balance on 30 June 2026" for a period that is over, otherwise "Balance".
+  static String balanceLabel(DateWindow w) {
+    if (w.end == null || w.end!.isAfter(DateTime.now())) return tr('ব্যালেন্স', 'Balance');
+    final day = fmtDateLong(DateTime(w.end!.year, w.end!.month, w.end!.day - 1));
+    return tr('$day-এ ব্যালেন্স', 'Balance on $day');
+  }
 
   /// The day [l] was paid back, as things stood at the end of the period (null = still unpaid then).
   DateTime? paidBy(Loan l) =>
@@ -203,7 +224,7 @@ class ReportRenderer {
           if (d.loans.isNotEmpty)
             (tr('দেনা-পাওনা', 'Loans'), formatMoney(d.loanBalance, withSymbol: true, showPlus: true), _ink),
           (
-            tr('ব্যালেন্স', 'Balance'),
+            d.opening == null ? tr('ব্যালেন্স', 'Balance') : tr('এই সময়ে', 'In this period'),
             formatMoney(d.balance, withSymbol: true, showPlus: true),
             d.balance < 0 ? _amber : _deep,
           ),
@@ -224,6 +245,35 @@ class ReportRenderer {
         }
       }),
     );
+    // The same lines as on the Overview's card: what there was, and what there is at the end.
+    if (d.opening != null) {
+      _put(
+        _Item(62, (c, y) {
+          c.drawRRect(
+            RRect.fromLTRBR(margin, y, a4Width - margin, y + 54, const Radius.circular(10)),
+            Paint()..color = const Color(0xFFE3F1E9),
+          );
+          void half(String label, int amount, double x, double w, double size, TextAlign align) {
+            _text(c, label, x, y + 10, w, 9, _muted, w: FontWeight.w600, align: align);
+            _text(
+              c,
+              formatMoney(amount, withSymbol: true),
+              x,
+              y + 25,
+              w,
+              size,
+              amount < 0 ? _amber : _deep,
+              w: FontWeight.w800,
+              align: align,
+            );
+          }
+
+          final w = contentW / 2 - 16;
+          if (d.window.start != null) half(d.openingLabel, d.opening!, margin + 12, w, 14, TextAlign.left);
+          half(d.closingLabel, d.closing, margin + contentW / 2 + 4, w, 18, TextAlign.right);
+        }),
+      );
+    }
     _gap(6);
 
     // 3. Summary by category
