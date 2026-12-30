@@ -75,13 +75,11 @@ class DesktopAuth {
     _listener?.close(force: true);
   }
 
-  /// Signs out: tells Google to forget the permission and deletes the saved sign-in.
+  /// Signs out on this computer: deletes the saved sign-in.
   static Future<void> signOut() async {
-    final refresh = await TokenStore.read();
     _access = null;
     _expires = null;
     await TokenStore.clear();
-    if (refresh != null) await DriveAuth.revoke(refresh);
   }
 
   // ------------------------------------------------------------ browser sign-in

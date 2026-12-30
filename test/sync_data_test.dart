@@ -122,7 +122,7 @@ void main() {
         expect(m.loans['x']!.del, isTrue);
         expect(m.liveLoanCount, 2);
       }
-      expect(SyncSnapshot(loans: {'l': loan('l', 1)}).isEmpty, isFalse);
+      expect(SyncSnapshot(loans: {'l': loan('l', 1)}).entryCount, 1);
     });
 
     test('a file without loans is the same as before; with loans, older apps are told to update', () {

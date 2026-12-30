@@ -81,7 +81,12 @@ deleted on one appears on the other, within about a minute while both are online
   deleted on one device comes back if the other still uses it; entries added to a category
   that the other device merged into another one follow the merge.
 * The first time sync is turned on where both this device and Drive already have different
-  entries, the app asks: **Combine both** or **Use Drive's data** (this device only).
+  entries, the app asks: **Combine** or **Use only Drive's data** (what was here goes to this
+  device's Trash). Entries that are exactly the same on both are counted, and you choose
+  whether to keep them once or twice.
+* Turning sync on never deletes anything on the other devices. After the first sync, a delete on
+  one device is a delete on all of them.
+* A device with a wrong clock does not lose its changes, and a cut-off upload is sent again.
 * It works offline: changes wait and are sent when the internet is back. The Windows app sends
   waiting changes before it closes.
 * App lock, language, theme and backup settings stay separate on each device.

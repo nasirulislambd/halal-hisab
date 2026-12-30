@@ -132,10 +132,21 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    _categories = await db.categories();
+    // An entry saved while this reads would be missing from it: then read again.
+    int rev;
+    List<TxCategory> cats;
+    List<Txn> txns;
+    List<Loan> loans;
+    do {
+      rev = db.revision;
+      cats = await db.categories();
+      txns = await db.transactions();
+      loans = await db.loans();
+    } while (rev != db.revision);
+    _categories = cats;
     _sortCategories();
-    _all = await db.transactions();
-    _loans = await db.loans();
+    _all = txns;
+    _loans = loans;
     loaded = true;
     // A filter on a category that is gone (deleted on another device, or replaced by a backup)
     // would show an empty app.
@@ -419,8 +430,10 @@ class AppState extends ChangeNotifier {
 
   /// "Undo" for one or many deletes: puts them back with the same ids.
   Future<void> restoreTxns(List<Txn> list) async {
-    final have = {for (final t in _all) t.id};
-    final missing = list.where((t) => !have.contains(t.id)).toList();
+    final have = {
+      for (final t in _all) ...[t.id, t.uid],
+    };
+    final missing = list.where((t) => !have.contains(t.id) && !have.contains(t.uid)).toList();
     _all.addAll(await db.insertTxns(missing));
     _sortAll();
     _changed();
@@ -494,7 +507,7 @@ class AppState extends ChangeNotifier {
 
   /// "Undo": puts a deleted loan back with the same id.
   Future<void> restoreLoan(Loan l) async {
-    if (_loans.any((x) => x.id == l.id)) return;
+    if (_loans.any((x) => x.id == l.id || (l.uid != null && x.uid == l.uid))) return;
     await addLoan(l);
   }
 
