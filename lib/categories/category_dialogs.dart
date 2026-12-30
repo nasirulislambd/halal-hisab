@@ -4,6 +4,7 @@ import '../data/models.dart';
 import '../l10n/lang.dart';
 import '../state/app_state.dart';
 import '../widgets/category_avatar.dart';
+import 'category_tree.dart';
 
 /// Asks for a new category name, creates it and returns it.
 /// The person can also put it inside a main category (as a sub-category).
@@ -137,8 +138,8 @@ Future<String?> showNameDialog(BuildContext context, {required String title, Str
 const _noneId = -1;
 const noneCategory = TxCategory(id: _noneId, name: '', color: 0);
 
-/// Category picker with a search box (one category), most used first. Sub-categories are
-/// listed as "Main › Sub". New categories (and sub-categories) can be added here too.
+/// Category picker with a search box (one category), most used first. The arrow of a main category
+/// opens its sub-categories, as in the filter; a search opens them by itself. New categories (and sub-categories) can be added here too.
 Future<TxCategory?> showCategoryPicker(
   BuildContext context, {
   TxType? type,
@@ -186,6 +187,7 @@ class _CategoryPicker extends StatefulWidget {
 
 class _CategoryPickerState extends State<_CategoryPicker> {
   final search = TextEditingController();
+  final _open = <int>{};
 
   @override
   void dispose() {
@@ -193,16 +195,66 @@ class _CategoryPickerState extends State<_CategoryPicker> {
     super.dispose();
   }
 
+  Widget _tile(AppState state, TxCategory c, {VoidCallback? onArrow, bool open = false}) => ListTile(
+    contentPadding: EdgeInsets.only(left: c.isSub ? 36 : 16, right: onArrow == null ? 56 : 4),
+    leading: CategoryAvatar(category: c, size: c.isSub ? 34 : 40),
+    title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          nd(c.isSub ? (state.usage[c.id] ?? 0) : state.usageWithSubs(c.id!)),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (onArrow != null)
+          IconButton(
+            tooltip: open
+                ? tr('সাব-ক্যাটাগরি লুকান', 'Hide sub-categories')
+                : tr('সাব-ক্যাটাগরি দেখুন', 'Show sub-categories'),
+            onPressed: onArrow,
+            icon: AnimatedRotation(
+              turns: open ? 0.5 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: const Icon(Icons.expand_more_rounded),
+            ),
+          ),
+      ],
+    ),
+    onTap: () => Navigator.pop(context, c),
+  );
+
+  List<Widget> _group(AppState state, CategoryGroup g, {required bool searching}) {
+    final id = g.main.id!;
+    final subs = g.subs.where((c) => !widget.exclude.contains(c.id)).toList();
+    final showMain = !widget.exclude.contains(id) && !g.main.archived;
+    // What the search found among the sub-categories is always in sight.
+    final open = !showMain || (searching && g.subHit) || _open.contains(id);
+    return [
+      if (showMain)
+        _tile(
+          state,
+          g.main,
+          open: open,
+          onArrow: subs.isEmpty || (searching && g.subHit)
+              ? null
+              : () => setState(() => _open.remove(id) || _open.add(id)),
+        ),
+      if (open)
+        for (final c in subs) _tile(state, c),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final q = search.text.trim();
     final ql = q.toLowerCase();
-    final list = (widget.mainsOnly ? state.mainCategoriesByUsage() : state.categoriesByUsage(type: widget.type))
-        .where(
-          (c) => !widget.exclude.contains(c.id) && (ql.isEmpty || state.categoryLabel(c).toLowerCase().contains(ql)),
-        )
-        .toList();
+    final groups = widget.mainsOnly
+        ? [
+            for (final m in state.mainCategoriesByUsage())
+              if (m.name.toLowerCase().contains(ql)) CategoryGroup(m, const []),
+          ]
+        : categoryGroups(state, q, widget.type);
     final exact = state.findCategoryByName(q) != null;
     final scheme = Theme.of(context).colorScheme;
 
@@ -280,23 +332,7 @@ class _CategoryPickerState extends State<_CategoryPicker> {
                         if (c != null) nav.pop(c);
                       },
                     ),
-                  for (final c in list)
-                    ListTile(
-                      contentPadding: EdgeInsets.only(left: c.isSub ? 28 : 16, right: 16),
-                      leading: CategoryAvatar(category: c, size: c.isSub ? 34 : 40),
-                      title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: c.isSub
-                          ? Text(
-                              '${tr('ভিতরে', 'in')} ${state.categoryById[c.parentId]?.name ?? ''}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            )
-                          : null,
-                      trailing: Text(
-                        nd(widget.mainsOnly ? state.usageWithSubs(c.id!) : (state.usage[c.id] ?? 0)),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      onTap: () => Navigator.pop(context, c),
-                    ),
+                  for (final g in groups) ..._group(state, g, searching: ql.isNotEmpty),
                 ],
               ),
             ),

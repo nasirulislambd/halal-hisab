@@ -8,6 +8,14 @@ import '../l10n/lang.dart';
 import '../platform/theme_memory.dart';
 import '../theme/app_colors.dart';
 
+/// What [AppState.undoMerge] puts back: the category that was merged away with its sub-categories
+/// (the main one first), and which category each of their transactions was in.
+class CategoryMerge {
+  const CategoryMerge(this.categories, this.txnCategory);
+  final List<TxCategory> categories;
+  final Map<int, int> txnCategory;
+}
+
 /// One chart slice / one row of the category list.
 class CategorySlice {
   CategorySlice({
@@ -54,7 +62,9 @@ class AppState extends ChangeNotifier {
   // The app opens on "All time"; the chips change it.
   PeriodSelection _period = const PeriodSelection(PeriodKind.all);
   FilterCriteria _filter = FilterCriteria.empty;
-  bool _filterOn = false;
+
+  /// The filter of before a category was opened from the Overview (see [focusCategory]).
+  FilterCriteria? _beforeFocus;
 
   // Cached results
   List<Txn>? _visible;
@@ -77,6 +87,9 @@ class AppState extends ChangeNotifier {
   void clearSelection() {
     if (selection.value.isNotEmpty) selection.value = const {};
   }
+
+  /// The search bar of the phone layout is open.
+  final searching = ValueNotifier<bool>(false);
 
   /// Which side the Loans tab shows; the + button there opens the form on the same side.
   final loanSide = ValueNotifier<LoanSide>(LoanSide.taken);
@@ -152,7 +165,6 @@ class AppState extends ChangeNotifier {
     // would show an empty app.
     if (_filter.categoryIds.any((id) => !_catById.containsKey(id))) {
       _filter = _filter.copyWith(categoryIds: _filter.categoryIds.where(_catById.containsKey).toSet());
-      if (_filter.isEmpty) _filterOn = false;
     }
     _changed();
   }
@@ -187,15 +199,9 @@ class AppState extends ChangeNotifier {
   List<Txn> get allTransactions => _all;
   PeriodSelection get period => _period;
   FilterCriteria get filter => _filter;
-  bool get filterOn => _filterOn;
+  bool get filterActive => !_filter.isEmpty;
 
-  /// Filter is on and has some condition
-  bool get filterActive => _filterOn && !_filter.isEmpty;
-
-  /// When the filter's date part is on, it replaces the period.
-  bool get filterOverridesPeriod => filterActive && _filter.dateActive;
-
-  DateWindow get window => filterOverridesPeriod ? _filter.dateWindow : _period.window();
+  DateWindow get window => _period.window();
 
   /// Full name: "Groceries", or "Transport › Rickshaw" for a sub-category.
   String categoryName(int id) {
@@ -225,22 +231,23 @@ class AppState extends ChangeNotifier {
     for (final id in ids) ...[id, for (final s in subsOf(id)) s.id!],
   };
 
+  bool Function(Txn) _matcher(FilterCriteria f) =>
+      f.matcher(categoryIds: withSubs(f.categoryIds), categoryName: categoryName);
+
   List<Txn> get visible {
     return _visible ??= () {
       final w = window;
-      final useFilter = filterActive;
-      final cats = useFilter && _filter.categoriesActive ? withSubs(_filter.categoryIds) : null;
-      return _all
-          .where((t) => w.contains(t.dateTime) && (!useFilter || _filter.matchesNonDate(t, categoryIds: cats)))
-          .toList(growable: false);
+      final match = _matcher(_filter);
+      return _all.where((t) => w.contains(t.dateTime) && match(t)).toList(growable: false);
     }();
   }
 
-  /// How many entries a filter would show (for the filter sheet's button), with the period as it is.
-  int countWith(FilterCriteria f) {
-    final w = f.dateActive ? f.dateWindow : _period.window();
-    final cats = f.categoriesActive ? withSubs(f.categoryIds) : null;
-    return _all.where((t) => w.contains(t.dateTime) && f.matchesNonDate(t, categoryIds: cats)).length;
+  /// How many entries a filter would show (for the filter sheet's button), in the period as it is
+  /// or, with [anyDate], in all time.
+  int countWith(FilterCriteria f, {bool anyDate = false}) {
+    final w = window;
+    final match = _matcher(f);
+    return _all.where((t) => (anyDate || w.contains(t.dateTime)) && match(t)).length;
   }
 
   int get totalCredit => visible.where((t) => t.type == TxType.credit).fold(0, (s, t) => s + t.amount);
@@ -248,11 +255,30 @@ class AppState extends ChangeNotifier {
 
   /// Loans in the balance, for the period shown: a loan counts on the day it was taken or
   /// given, and the other way round on the day it was paid back. It is never income or expense.
-  /// A filter on type, category or note shows only matching transactions, so no loans then.
+  /// A filter shows only matching transactions, so no loans then.
   int get loanBalance => loansInView ? _loans.fold(0, (s, l) => s + l.balanceIn(window.contains)) : 0;
-  bool get loansInView => !(filterActive && _filter.nonDateActive);
+  bool get loansInView => !filterActive;
 
+  /// Income − expense (and loans) of what is shown
   int get balance => totalCredit - totalDebit + loanBalance;
+
+  /// All the money there was at the start of [end] (null = with everything there is), whatever
+  /// period or filter is chosen.
+  int balanceBefore(DateTime? end) {
+    bool before(DateTime d) => end == null || d.isBefore(end);
+    return _all.fold(0, (s, t) => before(t.dateTime) ? s + t.signedAmount : s) +
+        _loans.fold(0, (s, l) => s + l.balanceIn(before));
+  }
+
+  /// The balance before the period shown. null = all time, or a filter shows only some of the
+  /// transactions, so there is no balance of a day to tell.
+  int? get opening => openingOf(window, everything: !filterActive);
+
+  int? openingOf(DateWindow w, {required bool everything}) => !everything || (w.start == null && w.end == null)
+      ? null
+      : w.start == null
+      ? 0
+      : balanceBefore(w.start);
 
   /// Split by main category (a sub-category's money counts for its main category).
   /// Percentages are of the total of everything shown (like the old app).
@@ -342,8 +368,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Main categories, most used first (a main category's score includes its sub-categories).
-  List<TxCategory> mainCategoriesByUsage() {
-    final u = _usageScore(null);
+  List<TxCategory> mainCategoriesByUsage([TxType? type]) {
+    final u = _usageScore(type);
     double score(TxCategory c) => subsOf(c.id!).fold(u[c.id] ?? 0, (s, x) => s + (u[x.id] ?? 0));
     final list = mainCategories
       ..sort((a, b) {
@@ -354,8 +380,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Sub-categories of [id], most used first.
-  List<TxCategory> subsByUsage(int id) {
-    final u = _usageScore(null);
+  List<TxCategory> subsByUsage(int id, [TxType? type]) {
+    final u = _usageScore(type);
     return [...subsOf(id)]..sort((a, b) {
       final c = (u[b.id] ?? 0).compareTo(u[a.id] ?? 0);
       return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -368,23 +394,44 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  void setFilter(FilterCriteria f, {bool turnOn = true}) {
+  void setFilter(FilterCriteria f) {
     _filter = f;
-    _filterOn = turnOn && !f.isEmpty;
+    _beforeFocus = null; // the person's own filter now
     _changed();
   }
 
-  void setFilterOn(bool on) {
-    _filterOn = on;
+  /// The × of the filter. After opening a category from the Overview: back to how it was.
+  void clearFilter() => focused ? endFocus() : setFilter(FilterCriteria.empty);
+
+  /// A category was tapped on the Overview: only its entries of that kind. [endFocus] (Back, or
+  /// the Overview tab) brings back what was shown before.
+  void focusCategory(int categoryId, TxType type) {
+    _beforeFocus ??= _filter;
+    _filter = _beforeFocus!.copyWith(
+      categoryIds: {categoryId},
+      type: type == TxType.credit ? TypeFilter.credit : TypeFilter.debit,
+    );
     _changed();
   }
 
-  void clearFilter() => setFilter(FilterCriteria.empty, turnOn: false);
+  bool get focused => _beforeFocus != null;
 
-  /// When a category is tapped in the chart or the list.
-  void focusCategory(int categoryId) {
-    _filter = _filter.copyWith(useCategories: true, categoryIds: {categoryId});
-    _filterOn = true;
+  /// The search box in the header. It works together with the filter.
+  void setSearch(String text) {
+    _filter = _filter.copyWith(search: text);
+    _changed();
+  }
+
+  void closeSearch() {
+    if (!searching.value) return;
+    searching.value = false;
+    if (_filter.searchActive) setSearch('');
+  }
+
+  void endFocus() {
+    if (!focused) return;
+    _filter = _beforeFocus!;
+    _beforeFocus = null;
     _changed();
   }
 
@@ -468,6 +515,20 @@ class AppState extends ChangeNotifier {
 
   /// What is still to be paid back ([LoanSide.taken]) or to come back ([LoanSide.given]).
   int unpaidTotal(LoanSide side) => _loans.where((l) => l.side == side && !l.paid).fold(0, (s, l) => s + l.amount);
+
+  /// Names used in loans before, for the form: those that start with [typed] first, then those
+  /// that have it anywhere; the last used first. Without the one that is typed already.
+  List<String> loanNames(String typed) {
+    final q = typed.trim().toLowerCase();
+    final seen = <String>{};
+    final names = [
+      for (final l in [..._loans]..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+        if (l.name.trim().isNotEmpty && seen.add(l.name.trim().toLowerCase())) l.name.trim(),
+    ];
+    bool starts(String n) => n.toLowerCase().startsWith(q);
+    final hits = names.where((n) => n.toLowerCase().contains(q) && n.toLowerCase() != q);
+    return [...hits.where(starts), ...hits.where((n) => !starts(n))];
+  }
 
   void _sortLoans() {
     _loans.sort((a, b) {
@@ -627,13 +688,28 @@ class AppState extends ChangeNotifier {
   /// Moves every transaction of [fromId] into [intoId] and deletes [fromId].
   /// If [fromId] has sub-categories they move under [intoId]'s main category
   /// (one with the same name there is merged into it).
-  Future<void> mergeCategory(int fromId, int intoId) async {
-    if (fromId == intoId || !_catById.containsKey(fromId) || !_catById.containsKey(intoId)) return;
-    if (rootId(intoId) == fromId) return; // cannot merge into its own sub-category
+  /// Returns what "Undo" needs, or null if nothing was merged.
+  Future<CategoryMerge?> mergeCategory(int fromId, int intoId) async {
+    if (fromId == intoId || !_catById.containsKey(fromId) || !_catById.containsKey(intoId)) return null;
+    if (rootId(intoId) == fromId) return null; // cannot merge into its own sub-category
+    final ids = withSubs([fromId]);
+    final before = CategoryMerge(
+      [for (final id in ids) _catById[id]!],
+      {
+        for (final t in _all)
+          if (ids.contains(t.categoryId)) t.id!: t.categoryId,
+      },
+    );
     final newParent = rootId(intoId);
     await _moveSubsUnder(fromId, newParent);
     await db.mergeCategory(fromId, intoId);
     _replaceInFilter(fromId, intoId);
+    await load();
+    return before;
+  }
+
+  Future<void> undoMerge(CategoryMerge m) async {
+    await db.undoMerge(m.categories, m.txnCategory);
     await load();
   }
 

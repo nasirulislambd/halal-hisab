@@ -21,7 +21,6 @@ import '../backup/web_auth.dart';
 import '../l10n/lang.dart';
 import '../platform/platform.dart';
 import '../state/app_state.dart';
-import '../utils/bn_date.dart';
 import '../utils/fnv.dart';
 import 'sync_data.dart';
 
@@ -80,6 +79,7 @@ class DriveSync extends ChangeNotifier {
       _kHash = 'sync_hash',
       _kLast = 'sync_last',
       _kError = 'sync_error',
+      _kProblem = 'sync_problem',
       _kDirty = 'sync_dirty';
 
   bool enabled = false;
@@ -89,6 +89,21 @@ class DriveSync extends ChangeNotifier {
   String? lastHash;
   DateTime? last;
   String? lastError;
+
+  /// What kind of problem [lastError] is
+  SyncOutcome? problem;
+
+  /// Sync does not work and will not start again by itself (or has not for a while).
+  bool get stopped {
+    if (!enabled || busy || lastError == null) return false;
+    final since = last == null ? null : DateTime.now().difference(last!);
+    return switch (problem) {
+      SyncOutcome.needsSignIn || SyncOutcome.tooNew || SyncOutcome.notConfigured => true,
+      SyncOutcome.offline => since != null && since > const Duration(days: 3),
+      _ => since == null || since > const Duration(minutes: 10),
+    };
+  }
+
   bool dirty = false;
 
   bool busy = false;
@@ -113,6 +128,7 @@ class DriveSync extends ChangeNotifier {
     lastHash = _nz(await db.getMeta(_kHash));
     last = DateTime.tryParse(await db.getMeta(_kLast) ?? '');
     lastError = _nz(await db.getMeta(_kError));
+    problem = SyncOutcome.values.asNameMap()[await db.getMeta(_kProblem)];
     dirty = await db.getMeta(_kDirty) == '1';
     _loaded = true;
     db.onLocalChange = _onLocalChange;
@@ -131,6 +147,7 @@ class DriveSync extends ChangeNotifier {
     await db.setMeta(_kHash, lastHash ?? '');
     await db.setMeta(_kLast, last?.toIso8601String() ?? '');
     await db.setMeta(_kError, lastError ?? '');
+    await db.setMeta(_kProblem, lastError == null ? '' : problem?.name ?? '');
     await db.setMeta(_kDirty, dirty ? '1' : '0');
     notifyListeners();
   }
@@ -382,6 +399,7 @@ class DriveSync extends ChangeNotifier {
       if (auth.status != DriveAuthStatus.ok || auth.token == null) {
         final o = _authOutcome(auth.status);
         if (o != SyncOutcome.busy) {
+          problem = o;
           lastError = switch (o) {
             SyncOutcome.needsSignIn => tr('Google-এ আবার লগইন করতে হবে', 'Please sign in to Google again'),
             SyncOutcome.notConfigured => tr('Google সেটআপ শেষ হয়নি', 'Google setup is not finished'),
@@ -400,10 +418,12 @@ class DriveSync extends ChangeNotifier {
         }
         return SyncOutcome.busy; // kept changing; the next change tries again
       } on DriveException catch (e) {
+        problem = e.status == 0 ? SyncOutcome.offline : SyncOutcome.failed;
         lastError = e.status == 0 ? tr('ইন্টারনেট নেই', 'No internet connection') : e.message;
         await _save();
         return e.status == 0 ? SyncOutcome.offline : SyncOutcome.failed;
       } on SyncFormatException catch (e) {
+        problem = e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed;
         lastError = _say(e);
         await _save();
         return e.tooNew ? SyncOutcome.tooNew : SyncOutcome.failed;
@@ -470,18 +490,6 @@ class DriveSync extends ChangeNotifier {
       _debounce = Timer(changeDelay, () => syncNow());
     }
     return changedHere || changedThere ? SyncOutcome.done : SyncOutcome.unchanged;
-  }
-
-  String statusLine() {
-    if (!enabled) {
-      return tr(
-        'বন্ধ আছে। ফোন আর কম্পিউটার দুটোতেই একই Google অ্যাকাউন্টে চালু করলে দুটোতে একই হিসাব থাকবে।',
-        'Off. Turn it on on your phone and your computer with the same Google account to keep the same data on both.',
-      );
-    }
-    final l = last == null ? tr('এখনো হয়নি', 'not yet') : '${fmtDateLong(last!)}, ${fmtTime(last!)}';
-    final waiting = dirty ? tr('\nনতুন পরিবর্তন পাঠানোর অপেক্ষায়', '\nNew changes are waiting to be sent') : '';
-    return tr('শেষ সিঙ্ক: $l$waiting', 'Last sync: $l$waiting');
   }
 
   @override

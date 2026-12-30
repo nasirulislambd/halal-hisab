@@ -152,12 +152,14 @@ class GlassIconButton extends StatelessWidget {
         child: SizedBox(
           width: 46,
           height: 46,
-          child: Badge(
-            isLabelVisible: badge,
-            backgroundColor: AppColors.limeGreen,
-            smallSize: 9,
-            offset: const Offset(2, -2),
-            child: Icon(icon, color: scheme.onSurface, size: 22),
+          // The badge sits on the icon itself (a Badge as big as the button would push the icon aside).
+          child: Center(
+            child: Badge(
+              isLabelVisible: badge,
+              backgroundColor: AppColors.limeGreen,
+              smallSize: 9,
+              child: Icon(icon, color: scheme.onSurface, size: 22),
+            ),
           ),
         ),
       ),

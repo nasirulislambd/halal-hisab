@@ -286,12 +286,9 @@ class AppDatabase {
   Future<void> mergeCategory(int fromId, int intoId, {int? subsInto}) async {
     await _write((t) async {
       final now = _now();
-      await t.update(
-        'transactions',
-        {'category_id': intoId, 'updated_at': now},
-        where: 'category_id = ?',
-        whereArgs: [fromId],
-      );
+      // The entries keep the time of their own last change: everywhere else they follow the merge
+      // through its tombstone, and an edit or a delete made meanwhile on another device stays.
+      await t.update('transactions', {'category_id': intoId}, where: 'category_id = ?', whereArgs: [fromId]);
       if (subsInto != null) {
         await t.update(
           'categories',
@@ -303,6 +300,27 @@ class AppDatabase {
       final into = await t.query('categories', columns: ['uid'], where: 'id = ?', whereArgs: [intoId]);
       await _buryCategories(t, 'id = ?', [fromId], mergedInto: into.isEmpty ? null : into.first['uid'] as String?);
       await t.delete('categories', where: 'id = ?', whereArgs: [fromId]);
+    });
+    _touched();
+  }
+
+  /// "Undo" for a merge: [cats] (main ones first) come back with their old ids and uids, and the
+  /// transactions in [txnToCategory] go back into them.
+  Future<void> undoMerge(List<TxCategory> cats, Map<int, int> txnToCategory) async {
+    await _write((t) async {
+      final now = _now();
+      for (final c in cats) {
+        final row = {...c.toDb(), 'updated_at': now};
+        final n = await t.update('categories', {...row}..remove('uid'), where: 'id = ?', whereArgs: [c.id]);
+        if (n > 0) continue;
+        await _notDeleted(t, c.uid);
+        await t.insert('categories', {...row, 'id': c.id});
+      }
+      final batch = t.batch();
+      txnToCategory.forEach((txnId, catId) {
+        batch.update('transactions', {'category_id': catId, 'updated_at': now}, where: 'id = ?', whereArgs: [txnId]);
+      });
+      await batch.commit(noResult: true);
     });
     _touched();
   }
