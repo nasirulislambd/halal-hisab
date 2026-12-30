@@ -23,6 +23,19 @@ void showUndoSnack(ScaffoldMessengerState messenger, String message, VoidCallbac
   );
 }
 
+/// A plain message (with a button if [action] is given) that closes by itself.
+void showInfoSnack(ScaffoldMessengerState messenger, String message, {int seconds = 3, SnackBarAction? action}) {
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      duration: Duration(seconds: seconds),
+      persist: false,
+      action: action,
+    ),
+  );
+}
+
 /// Closes any snack bar when a new page, sheet or dialog opens.
 class SnackBarCloser extends NavigatorObserver {
   @override

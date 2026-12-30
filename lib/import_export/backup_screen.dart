@@ -186,6 +186,10 @@ class _BackupScreenState extends State<BackupScreen> {
   String _outcomeText(BackupOutcome o, String? msg) => switch (o) {
     BackupOutcome.done => tr('Google Drive-এ ব্যাকআপ হয়েছে', 'Backed up to Google Drive'),
     BackupOutcome.unchanged => tr('নতুন কিছু নেই, আগের ব্যাকআপই ঠিক আছে', 'Nothing new since the last backup'),
+    BackupOutcome.empty => tr(
+      'এখানে এখনো কোনো হিসাব নেই, তাই ব্যাকআপ হয়নি। প্রথম হিসাব এলে নিজে থেকেই শুরু হবে।',
+      'There is nothing here to back up yet. It starts by itself with the first entry.',
+    ),
     BackupOutcome.notConfigured => tr(
       'Google সেটআপ এখনো শেষ হয়নি। সেটআপ শেষ হলে আবার চালু করুন।',
       'Google setup is not finished yet. Turn this on again after the setup.',
@@ -449,11 +453,19 @@ class _BackupScreenState extends State<BackupScreen> {
                             'মোট ${nd(state.allTransactions.length)}টি লেনদেন, ${nd(state.categories.length)}টি ক্যাটাগরি'
                                 '${state.loans.isEmpty ? '' : ', ${nd(state.loans.length)}টি ধার'}।\n'
                                 'শেষ ফাইল ব্যাকআপ: $lastText\n'
-                                '${isWeb ? 'ফোন হারালে বা ব্রাউজারের ডাটা মুছে গেলে' : isDesktop ? 'কম্পিউটার হারালে বা বদলালে' : 'ফোন হারালে বা বদলালে'} যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
+                                '${isWeb
+                                    ? 'ফোন হারালে বা ব্রাউজারের ডাটা মুছে গেলে'
+                                    : isDesktop
+                                    ? 'কম্পিউটার হারালে বা বদলালে'
+                                    : 'ফোন হারালে বা বদলালে'} যেন ডাটা না হারায়, নিচে Google Drive অটো ব্যাকআপ চালু রাখুন।',
                             '${state.allTransactions.length} transactions, ${state.categories.length} categories'
                                 '${state.loans.isEmpty ? '' : ', ${loanCount(state.loans.length)}'}.\n'
                                 'Last file backup: $lastText\n'
-                                'So nothing is lost if the ${isWeb ? 'phone is lost or the browser data is cleared' : isDesktop ? 'computer is lost or replaced' : 'phone is lost or replaced'}, keep Google Drive backup on.',
+                                'So nothing is lost if the ${isWeb
+                                    ? 'phone is lost or the browser data is cleared'
+                                    : isDesktop
+                                    ? 'computer is lost or replaced'
+                                    : 'phone is lost or replaced'}, keep Google Drive backup on.',
                           ),
                           style: const TextStyle(height: 1.45),
                         ),
@@ -532,7 +544,7 @@ class _BackupScreenState extends State<BackupScreen> {
             subtitle: Text(
               st.enabled && st.email != null
                   ? st.email!
-                  : tr('ইন্টারনেট শুধু এই কাজে ব্যবহার হয়', 'The only thing that uses the internet'),
+                  : tr('শুধু আপনার নিজের Google Drive ব্যবহার হয়', 'Uses only your own Google Drive'),
             ),
             value: st.enabled,
             onChanged: busy || d.busy ? null : _toggleDrive,
@@ -563,27 +575,26 @@ class _BackupScreenState extends State<BackupScreen> {
               ),
             ),
           if (d.busy) const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 0), child: LinearProgressIndicator()),
-          if (st.enabled)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-              child: Row(
-                children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+            child: Row(
+              children: [
+                if (st.enabled)
                   TextButton.icon(
                     onPressed: d.busy ? null : _backupNow,
                     icon: const Icon(Icons.cloud_upload_outlined),
                     label: Text(tr('এখনই ব্যাকআপ', 'Back up now')),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: d.busy ? null : _restoreFromDrive,
-                    icon: const Icon(Icons.restore_rounded),
-                    label: Text(tr('Drive থেকে ফেরত', 'Restore')),
-                  ),
-                ],
-              ),
-            )
-          else
-            const SizedBox(height: 10),
+                const Spacer(),
+                // Also while backup is off: a new phone needs the old data before anything else.
+                TextButton.icon(
+                  onPressed: d.busy ? null : _restoreFromDrive,
+                  icon: const Icon(Icons.restore_rounded),
+                  label: Text(tr('Drive থেকে ফেরত', 'Restore')),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -8,6 +8,8 @@ import '../theme/app_colors.dart';
 import '../utils/bn_date.dart';
 import '../utils/money.dart';
 import '../widgets/glass.dart';
+import '../widgets/saved_snack.dart';
+import '../widgets/sheet_guard.dart';
 import '../widgets/undo_snack.dart';
 
 /// Confirm before deleting; after deleting, offer "Undo".
@@ -40,17 +42,26 @@ Future<bool> confirmAndDeleteTxn(BuildContext context, Txn txn) async {
   if (ok != true) return false;
   final removed = await state.deleteTxn(txn.id!);
   if (removed == null) return false;
-  showUndoSnack(messenger, tr('মুছে ফেলা হয়েছে', 'Deleted'), () => state.restoreTxn(removed));
+  showUndoSnack(messenger, tr('ট্রাশে গেছে', 'Moved to Trash'), () => state.restoreTxn(removed));
   return true;
 }
 
 /// Sheet (slides up from the bottom) to add a new transaction or edit one.
-Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing}) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => EntrySheet(initialType: existing?.type ?? type, existing: existing),
+Future<void> showEntrySheet(BuildContext context, {TxType type = TxType.debit, Txn? existing}) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final tabs = DefaultTabController.maybeOf(context);
+  final saved = await showGuardedSheet<Txn>(
+    context,
+    child: EntrySheet(initialType: existing?.type ?? type, existing: existing),
+  );
+  if (saved == null) return;
+  showSavedSnack(
+    messenger: messenger,
+    state: state,
+    txn: saved,
+    isNew: existing == null,
+    openList: () => tabs?.animateTo(1),
   );
 }
 
@@ -99,6 +110,18 @@ class _EntrySheetState extends State<EntrySheet> {
     noteCtrl.dispose();
     amountFocus.dispose();
     super.dispose();
+  }
+
+  /// Something typed or changed would be lost when the sheet closes now.
+  bool get _dirty {
+    if (saving) return false;
+    final e = widget.existing;
+    if (e == null) return amountCtrl.text.trim().isNotEmpty || noteCtrl.text.trim().isNotEmpty;
+    return type != e.type ||
+        evaluateAmount(amountCtrl.text) != e.amount ||
+        noteCtrl.text.trim() != e.note.trim() ||
+        dateTime != e.dateTime ||
+        categoryId != e.categoryId;
   }
 
   void _insertOp(String op) {
@@ -163,7 +186,9 @@ class _EntrySheetState extends State<EntrySheet> {
       amountFocus.requestFocus();
       return;
     }
-    if (categoryId == null) {
+    // Not chosen, or gone meanwhile (deleted on another device)
+    if (!AppScope.read(context).categoryById.containsKey(categoryId)) {
+      categoryId = null;
       setState(() {
         error = tr('একটা ক্যাটাগরি বাছুন', 'Choose a category');
         errorAt = _Err.category;
@@ -178,13 +203,18 @@ class _EntrySheetState extends State<EntrySheet> {
     final state = AppScope.read(context);
     final note = noteCtrl.text.trim();
     if (editing) {
-      await state.updateTxn(
-        widget.existing!.copyWith(type: type, amount: amount, dateTime: dateTime, categoryId: categoryId, note: note),
+      final t = widget.existing!.copyWith(
+        type: type,
+        amount: amount,
+        dateTime: dateTime,
+        categoryId: categoryId,
+        note: note,
       );
-      if (mounted) Navigator.pop(context);
+      await state.updateTxn(t);
+      if (mounted) Navigator.pop(context, t);
       return;
     }
-    await state.addTxn(
+    final t = await state.addTxn(
       Txn(
         type: type,
         amount: amount,
@@ -196,7 +226,7 @@ class _EntrySheetState extends State<EntrySheet> {
     );
     if (!mounted) return;
     if (!another) {
-      Navigator.pop(context);
+      Navigator.pop(context, t);
       return;
     }
     // "Save and add another": date and type stay, amount and note are cleared.
@@ -236,245 +266,249 @@ class _EntrySheetState extends State<EntrySheet> {
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    editing ? tr('লেনদেন এডিট', 'Edit transaction') : tr('নতুন লেনদেন', 'New transaction'),
-                    style: Theme.of(context).textTheme.titleLarge,
+      child: SheetGuard(
+        dirty: () => _dirty,
+        editing: editing,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      editing ? tr('লেনদেন এডিট', 'Edit transaction') : tr('নতুন লেনদেন', 'New transaction'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
-                ),
-                if (editing)
-                  IconButton.filledTonal(
-                    tooltip: tr('মুছুন', 'Delete'),
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            PillToggle<TxType>(
-              values: const [TxType.debit, TxType.credit],
-              selected: type,
-              label: (t) => t.label,
-              onChanged: (t) => setState(() => type = t),
-              selectedColor: (t) => t == TxType.credit ? AppColors.brandGreen : AppColors.brandGold,
-              selectedTextColor: (t) => t == TxType.credit ? Colors.white : AppColors.ink,
-            ),
-            const SizedBox(height: 16),
+                  if (editing)
+                    IconButton.filledTonal(
+                      tooltip: tr('মুছুন', 'Delete'),
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              PillToggle<TxType>(
+                values: const [TxType.debit, TxType.credit],
+                selected: type,
+                label: (t) => t.label,
+                onChanged: (t) => setState(() => type = t),
+                selectedColor: (t) => t == TxType.credit ? AppColors.brandGreen : AppColors.brandGold,
+                selectedTextColor: (t) => t == TxType.credit ? Colors.white : AppColors.ink,
+              ),
+              const SizedBox(height: 16),
 
-            // Amount (the calculator keys count as part of the box, so pressing them keeps the keyboard)
-            TextFieldTapRegion(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
-                decoration: BoxDecoration(
-                  color: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: errorAt == _Err.amount
-                      ? Border.all(color: AppColors.negative(context), width: 2)
-                      : Border.all(color: accent.withValues(alpha: 0.6), width: 1.5),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: amountCtrl,
-                      focusNode: amountFocus,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                      style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        color: amountColor,
-                        letterSpacing: -0.5,
-                      ),
-                      onChanged: (_) => setState(() {
-                        if (errorAt == _Err.amount) errorAt = error = null;
-                      }),
-                      // iPhone's number keyboard has no "Done": tapping elsewhere closes it.
-                      onTapOutside: (_) => amountFocus.unfocus(),
-                      decoration: InputDecoration(
-                        hintText: nd(0),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                        prefixText: '$taka ',
-                        prefixStyle: TextStyle(fontSize: 28, color: amountColor, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        for (final op in ['+', '−', '×', '÷'])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 5),
-                            child: _OpKey(op: op, onTap: () => _insertOp(op)),
-                          ),
-                        // "=" puts the result in the box (Save also works out the sum by itself)
-                        _OpKey(op: '=', onTap: _equals, color: accent, textColor: onAccent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            preview != null
-                                ? '= ${formatMoney(preview, withSymbol: true)}'
-                                : amountFocus.hasFocus
-                                ? ''
-                                : tr('ক্যালকুলেটর', 'Calculator'),
-                            textAlign: TextAlign.right,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: preview != null
-                                ? TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor)
-                                : TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                          ),
+              // Amount (the calculator keys count as part of the box, so pressing them keeps the keyboard)
+              TextFieldTapRegion(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+                  decoration: BoxDecoration(
+                    color: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: errorAt == _Err.amount
+                        ? Border.all(color: AppColors.negative(context), width: 2)
+                        : Border.all(color: accent.withValues(alpha: 0.6), width: 1.5),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: amountCtrl,
+                        focusNode: amountFocus,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          color: amountColor,
+                          letterSpacing: -0.5,
                         ),
-                        // Closes the keyboard (the iPhone number keyboard has no Done key).
-                        if (amountFocus.hasFocus)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: tr('কিবোর্ড বন্ধ', 'Close keyboard'),
-                            onPressed: () => amountFocus.unfocus(),
-                            icon: const Icon(Icons.keyboard_hide_outlined),
-                          )
-                        else
-                          const SizedBox(width: 6),
-                      ],
-                    ),
-                  ],
+                        onChanged: (_) => setState(() {
+                          if (errorAt == _Err.amount) errorAt = error = null;
+                        }),
+                        // iPhone's number keyboard has no "Done": tapping elsewhere closes it.
+                        onTapOutside: (_) => amountFocus.unfocus(),
+                        decoration: InputDecoration(
+                          hintText: nd(0),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                          prefixText: '$taka ',
+                          prefixStyle: TextStyle(fontSize: 28, color: amountColor, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          for (final op in ['+', '−', '×', '÷'])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 5),
+                              child: _OpKey(op: op, onTap: () => _insertOp(op)),
+                            ),
+                          // "=" puts the result in the box (Save also works out the sum by itself)
+                          _OpKey(op: '=', onTap: _equals, color: accent, textColor: onAccent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              preview != null
+                                  ? '= ${formatMoney(preview, withSymbol: true)}'
+                                  : amountFocus.hasFocus
+                                  ? ''
+                                  : tr('ক্যালকুলেটর', 'Calculator'),
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: preview != null
+                                  ? TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor)
+                                  : TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                          // Closes the keyboard (the iPhone number keyboard has no Done key).
+                          if (amountFocus.hasFocus)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: tr('কিবোর্ড বন্ধ', 'Close keyboard'),
+                              onPressed: () => amountFocus.unfocus(),
+                              icon: const Icon(Icons.keyboard_hide_outlined),
+                            )
+                          else
+                            const SizedBox(width: 6),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (error != null && errorAt == _Err.amount) _ErrorLine(error!),
-            const SizedBox(height: 16),
+              if (error != null && errorAt == _Err.amount) _ErrorLine(error!),
+              const SizedBox(height: 16),
 
-            // Category
-            Row(
-              children: [
-                Text(tr('ক্যাটাগরি', 'Category'), style: Theme.of(context).textTheme.titleSmall),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () async {
-                    final c = await showCategoryPicker(context, type: type);
-                    if (c != null) setState(() => categoryId = c.id);
-                  },
-                  icon: const Icon(Icons.search_rounded, size: 18),
-                  label: Text(tr('সব / খুঁজুন', 'All / search')),
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final c in chips)
-                  _CatChip(
-                    label: state.categoryLabel(c),
-                    selected: c.id == categoryId,
-                    color: accent,
-                    onColor: onAccent,
-                    onTap: () => setState(() {
-                      categoryId = c.id;
-                      if (errorAt == _Err.category) errorAt = error = null;
-                    }),
+              // Category
+              Row(
+                children: [
+                  Text(tr('ক্যাটাগরি', 'Category'), style: Theme.of(context).textTheme.titleSmall),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final c = await showCategoryPicker(context, type: type);
+                      if (c != null) setState(() => categoryId = c.id);
+                    },
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: Text(tr('সব / খুঁজুন', 'All / search')),
                   ),
-                _CatChip(
-                  label: tr('নতুন', 'New'),
-                  icon: Icons.add_rounded,
-                  selected: false,
-                  color: accent,
-                  onColor: onAccent,
-                  onTap: () async {
-                    final c = await showNewCategoryDialog(context);
-                    if (c != null) {
-                      setState(() {
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in chips)
+                    _CatChip(
+                      label: state.categoryLabel(c),
+                      selected: c.id == categoryId,
+                      color: accent,
+                      onColor: onAccent,
+                      onTap: () => setState(() {
                         categoryId = c.id;
                         if (errorAt == _Err.category) errorAt = error = null;
-                      });
-                    }
-                  },
-                ),
-              ],
-            ),
-            if (error != null && errorAt == _Err.category) _ErrorLine(error!),
-            const SizedBox(height: 18),
-
-            // Note (no suggestion list: it covered the screen and was hard to close)
-            TextField(
-              controller: noteCtrl,
-              textCapitalization: TextCapitalization.sentences,
-              onTapOutside: (_) => FocusScope.of(context).unfocus(),
-              decoration: InputDecoration(
-                hintText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
-                prefixIcon: const Icon(Icons.notes_rounded),
+                      }),
+                    ),
+                  _CatChip(
+                    label: tr('নতুন', 'New'),
+                    icon: Icons.add_rounded,
+                    selected: false,
+                    color: accent,
+                    onColor: onAccent,
+                    onTap: () async {
+                      final c = await showNewCategoryDialog(context);
+                      if (c != null) {
+                        setState(() {
+                          categoryId = c.id;
+                          if (errorAt == _Err.category) errorAt = error = null;
+                        });
+                      }
+                    },
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
+              if (error != null && errorAt == _Err.category) _ErrorLine(error!),
+              const SizedBox(height: 18),
 
-            // Date and time
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.event_rounded, size: 18),
-                    label: Text(fmtDateLong(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: OutlinedButton.icon(
-                    onPressed: _pickTime,
-                    icon: const Icon(Icons.schedule_rounded, size: 18),
-                    label: Text(fmtTime(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-              ],
-            ),
-
-            if (error != null && errorAt == null) _ErrorLine(error!),
-            if (savedInfo != null && error == null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  savedInfo!,
-                  style: TextStyle(color: AppColors.credit(context), fontWeight: FontWeight.w700),
+              // Note (no suggestion list: it covered the screen and was hard to close)
+              TextField(
+                controller: noteCtrl,
+                textCapitalization: TextCapitalization.sentences,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                decoration: InputDecoration(
+                  hintText: tr('নোট (ঐচ্ছিক)', 'Note (optional)'),
+                  prefixIcon: const Icon(Icons.notes_rounded),
                 ),
               ),
-            const SizedBox(height: 18),
+              const SizedBox(height: 12),
 
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                    onPressed: saving ? null : () => editing ? Navigator.pop(context) : _save(another: true),
-                    child: Text(
-                      editing ? tr('বাতিল', 'Cancel') : tr('সেভ + নতুন', 'Save + new'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              // Date and time
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: OutlinedButton.icon(
+                      onPressed: _pickDate,
+                      icon: const Icon(Icons.event_rounded, size: 18),
+                      label: Text(fmtDateLong(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: BigButton(
-                    label: tr('সেভ', 'Save'),
-                    icon: Icons.check_rounded,
-                    color: isCredit ? null : AppColors.brandGold,
-                    textColor: onAccent,
-                    onTap: saving ? null : () => _save(another: false),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      onPressed: _pickTime,
+                      icon: const Icon(Icons.schedule_rounded, size: 18),
+                      label: Text(fmtTime(dateTime), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+              ),
+
+              if (error != null && errorAt == null) _ErrorLine(error!),
+              if (savedInfo != null && error == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    savedInfo!,
+                    style: TextStyle(color: AppColors.credit(context), fontWeight: FontWeight.w700),
                   ),
                 ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 18),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                      onPressed: saving ? null : () => editing ? Navigator.pop(context) : _save(another: true),
+                      child: Text(
+                        editing ? tr('বাতিল', 'Cancel') : tr('সেভ + নতুন', 'Save + new'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: BigButton(
+                      label: tr('সেভ', 'Save'),
+                      icon: Icons.check_rounded,
+                      color: isCredit ? null : AppColors.brandGold,
+                      textColor: onAccent,
+                      onTap: saving ? null : () => _save(another: false),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

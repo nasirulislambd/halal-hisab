@@ -12,6 +12,7 @@ import 'platform/window_frame.dart';
 import 'security/app_lock.dart';
 import 'state/app_state.dart';
 import 'sync/drive_sync.dart';
+import 'widgets/sheet_guard.dart';
 
 // Kept here so the listener lives as long as the app.
 AppLifecycleListener? backupLifecycleListener;
@@ -76,7 +77,8 @@ Future<void> main() async {
         if (isWeb) {
           // Web version: a new Drive sign-in first if the old one ran out (see above).
           driveInUse().then((inUse) {
-            if (!inUse || !WebAuth.refreshSilentlyIfNeeded()) sync.appShown();
+            // Not while something typed is not saved yet: leaving the page would lose it.
+            if (!inUse || SheetGuard.anyDirty || !WebAuth.refreshSilentlyIfNeeded()) sync.appShown();
           });
         } else {
           sync.appShown();

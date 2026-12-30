@@ -480,7 +480,7 @@ Future<void> deleteSelectedTxns(BuildContext context) async {
   state.clearSelection();
   showUndoSnack(
     messenger,
-    tr('${nd(removed.length)}টি লেনদেন মুছে ফেলা হয়েছে', '${removed.length} deleted'),
+    tr('${nd(removed.length)}টি লেনদেন ট্রাশে গেছে', '${removed.length} moved to Trash'),
     () => state.restoreTxns(removed),
     seconds: 5,
   );

@@ -25,6 +25,7 @@ import 'package:halal_hisab/security/lock_settings.dart';
 import 'package:halal_hisab/report/report_renderer.dart';
 import 'package:halal_hisab/report/report_screen.dart';
 import 'package:halal_hisab/settings/settings_screen.dart';
+import 'package:halal_hisab/settings/trash_screen.dart';
 import 'package:halal_hisab/state/app_state.dart';
 import 'package:halal_hisab/sync/drive_sync.dart';
 import 'package:halal_hisab/sync/sync_screen.dart';
@@ -418,6 +419,35 @@ void main() {
         .push(MaterialPageRoute(builder: (_) => MoveToLoansScreen(category: c)));
     await _shot(tester, '44_move_dark_bn');
   });
+
+  for (final bn in [false, true]) {
+    testWidgets('trash and unsaved text ${bn ? 'bn' : 'en'}', (tester) async {
+      Lang.language = bn ? AppLanguage.bn : AppLanguage.en;
+      Lang.bnDigits = bn;
+      final s = bn ? 'bn' : 'en';
+      await boot(tester);
+      await tester.runAsync(() async {
+        await state.deleteLoan(state.loans.last.id!);
+        await state.deleteTxns(state.allTransactions.skip(4).take(2).map((t) => t.id!));
+        await state.deleteTxn(state.allTransactions.first.id!);
+      });
+      await tester.pumpAndSettle();
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.push(MaterialPageRoute<void>(builder: (_) => const TrashScreen()));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      await _shot(tester, '27_trash_$s');
+      nav.pop();
+      await tester.pumpAndSettle();
+      showEntrySheet(tester.element(find.byType(TabBarView)), type: TxType.debit);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '450+50');
+      await tester.binding.handlePopRoute();
+      await _shot(tester, '28_unsaved_$s');
+    });
+  }
 
   testWidgets('app lock', (tester) async {
     Lang.language = AppLanguage.en;

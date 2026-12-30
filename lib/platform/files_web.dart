@@ -50,11 +50,3 @@ void _download(String name, Uint8List bytes, String mime) {
   // Give the browser time to start the download before the address is freed.
   Future<void>.delayed(const Duration(minutes: 1), () => web.URL.revokeObjectURL(url));
 }
-
-/// The web version keeps the safety copy in the browser's storage for this site
-/// (best effort: very large data may not fit).
-Future<void> keepSafetyCopy(String name, String content) async {
-  try {
-    web.window.localStorage.setItem('hh_safety_$name', content);
-  } catch (_) {}
-}

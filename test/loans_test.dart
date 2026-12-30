@@ -222,7 +222,7 @@ void main() {
         expect((again.added, again.addedLoans, again.skippedLoans), (0, 0, 2));
 
         // "Undo this import" takes both away
-        expect(await svc.undoImport(r.source), 4);
+        expect((await svc.undoImport(r.source)).removed, 4);
         expect(b.loans, isEmpty);
         await b.db.db.close();
       }

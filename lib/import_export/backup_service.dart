@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import '../l10n/lang.dart';
-import '../platform/files.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -24,6 +23,7 @@ class ImportRow {
     required String category,
     required this.note,
     this.createdAt,
+    this.uid,
   }) : category = normalizeCategoryPath(category);
   final TxType type;
   final int amount; // paisa, always positive
@@ -31,11 +31,24 @@ class ImportRow {
   final String category;
   final String note;
   final DateTime? createdAt;
+
+  /// Only in a JSON backup (made by a version that writes it): the same entry on every device.
+  final String? uid;
 }
 
 class ImportBundle {
-  ImportBundle({required this.rows, this.categoryColors = const {}, this.errors = const [], this.loans});
+  ImportBundle({
+    required this.rows,
+    this.categoryColors = const {},
+    this.errors = const [],
+    this.loans,
+    this.isBackup = false,
+  });
   final List<ImportRow> rows;
+
+  /// A Halal Hisab JSON backup. Only that can take the place of everything ("Replace all"): a
+  /// CSV, Excel or PDF file is a list of entries to add.
+  final bool isBackup;
 
   /// Loans of a JSON backup. null = the file cannot have any (a CSV, or a backup from before
   /// loans), so "Replace all" leaves the loans on this device alone.
@@ -95,6 +108,7 @@ class BackupService {
       'transactions': [
         for (final t in state.allTransactions.reversed)
           {
+            'uid': t.uid,
             'type': t.type.name,
             'amount': t.amount,
             'dateTime': t.dateTime.toIso8601String(),
@@ -181,20 +195,17 @@ class BackupService {
               : tr('অন্যান্য', 'Others'),
           note: (t['note'] as String?) ?? '',
           createdAt: DateTime.tryParse((t['createdAt'] as String?) ?? ''),
+          uid: _uid(t['uid']),
         ),
       );
     }
     final loans = data['loans'] is List ? <Loan>[] : null;
     for (final l in (data['loans'] as List? ?? [])) {
-      final uid = l['uid'];
       final date = DateTime.parse(l['date'] as String);
       loans!.add(
         Loan(
-          uid: uid is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(uid) ? uid : null,
-          from: [
-            for (final u in l['from'] is List ? l['from'] as List : const [])
-              if (u is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(u)) u,
-          ],
+          uid: _uid(l['uid']),
+          from: [for (final u in l['from'] is List ? l['from'] as List : const []) ?_uid(u)],
           side: l['side'] == 'given' ? LoanSide.given : LoanSide.taken,
           name: (l['name'] as String?) ?? '',
           amount: (l['amount'] as num).toInt().abs(),
@@ -205,8 +216,11 @@ class BackupService {
         ),
       );
     }
-    return ImportBundle(rows: rows, categoryColors: colors, loans: loans);
+    return ImportBundle(rows: rows, categoryColors: colors, loans: loans, isBackup: true);
   }
+
+  static final _uidForm = RegExp(r'^[0-9a-f]{32}$');
+  static String? _uid(Object? v) => v is String && _uidForm.hasMatch(v) ? v : null;
 
   ImportBundle _parseCsv(String content) {
     final lines = _splitCsv(content);
@@ -296,18 +310,49 @@ class BackupService {
       '${dt.millisecondsSinceEpoch ~/ 60000}|${type.index}|$amount|${cat.trim().toLowerCase()}|${note.trim().toLowerCase()}';
 
   /// How many rows a merge will skip as duplicates (for the preview).
-  int countDuplicates(ImportBundle b) {
-    final existing = _existingKeys();
-    var dup = 0;
+  int countDuplicates(ImportBundle b) => b.rows.length - _newRows(b, ImportMode.merge).length;
+
+  /// The rows of the file that are not on this device yet, each with the uid it can keep.
+  ///
+  /// The same entry is told by its uid, also when it was edited since; a file without uids (CSV,
+  /// an older backup) by its time, type, amount, category and note. An entry that was moved into
+  /// Loans since the backup is there too, as a loan, so it is not added again.
+  List<(ImportRow, String?)> _newRows(ImportBundle b, ImportMode mode) {
+    final merge = mode == ImportMode.merge;
+    final live = {
+      if (merge)
+        for (final t in state.allTransactions) ?t.uid: t,
+    };
+    final keys = merge ? _existingKeys() : <String, int>{};
+    // "Replace all" with a file that has no loans leaves the loans on this device.
+    final loans = merge || b.loans == null ? state.loans.where((l) => l.from.isNotEmpty).toList() : const <Loan>[];
+    final asLoan = {for (final l in loans) ...l.from};
+    final moved = _MovedEntries(loans);
+    final seen = <String>{};
+    final rest = <(ImportRow, String?)>[];
+    // First the ones a uid tells, so that they use up their own match and not another entry's.
     for (final r in b.rows) {
-      final k = _key(r.type, r.amount, r.dateTime, r.category, r.note);
-      final n = existing[k] ?? 0;
-      if (n > 0) {
-        dup++;
-        existing[k] = n - 1;
+      final uid = r.uid != null && seen.add(r.uid!) ? r.uid : null;
+      final t = live[uid];
+      if (t != null) {
+        final k = _key(t.type, t.amount, t.dateTime, state.categoryName(t.categoryId), t.note);
+        keys[k] = (keys[k] ?? 1) - 1;
+      } else if (uid != null && asLoan.contains(uid)) {
+        moved.take(r);
+      } else {
+        rest.add((r, uid));
       }
     }
-    return dup;
+    return rest.where((x) {
+      final r = x.$1;
+      final k = _key(r.type, r.amount, r.dateTime, r.category, r.note);
+      final n = keys[k] ?? 0;
+      if (n > 0) {
+        keys[k] = n - 1;
+        return false;
+      }
+      return x.$2 != null || !moved.take(r);
+    }).toList();
   }
 
   /// Loans of the file that are not on this device yet. The uid tells: a loan that was edited
@@ -338,13 +383,21 @@ class BackupService {
     final db = state.db;
 
     if (mode == ImportMode.replace) {
-      // Before deleting everything, keep a safety backup inside the app's own storage
-      await keepSafetyCopy('auto_backup_before_restore.json', exportJson());
-      await db.deleteAll(loans: b.loans != null);
+      // Everything goes to the trash first, so "Undo this import" can bring it back.
+      await db.deleteAll(loans: b.loans != null, keepAs: source);
       await state.reload();
     }
+    try {
+      return await _add(b, mode, source);
+    } catch (_) {
+      // Half an import is worse than none: back to how it was.
+      await undoImport(source);
+      rethrow;
+    }
+  }
 
-    final existing = mode == ImportMode.merge ? _existingKeys() : <String, int>{};
+  Future<ImportResult> _add(ImportBundle b, ImportMode mode, String source) async {
+    final db = state.db;
     var newCats = 0;
     final catIds = <String, int>{};
     Future<int> catId(String name) async {
@@ -370,19 +423,21 @@ class BackupService {
       }
     }
 
+    final loans = _newLoans(b);
+    // Entries on this device that are loans in the file (moved on another device): the loan takes
+    // their place, or the same money would count twice.
+    final asLoan = {for (final l in loans) ...l.from};
+    final gone = [
+      for (final t in state.allTransactions)
+        if (asLoan.contains(t.uid)) t.id!,
+    ];
+
     final toInsert = <Txn>[];
-    var skipped = 0;
     final now = DateTime.now();
-    for (final r in b.rows) {
-      final k = _key(r.type, r.amount, r.dateTime, r.category, r.note);
-      final n = existing[k] ?? 0;
-      if (n > 0) {
-        existing[k] = n - 1;
-        skipped++;
-        continue;
-      }
+    for (final (r, uid) in _newRows(b, mode)) {
       toInsert.add(
         Txn(
+          uid: uid,
           type: r.type,
           amount: r.amount,
           dateTime: r.dateTime,
@@ -393,13 +448,13 @@ class BackupService {
         ),
       );
     }
+    if (gone.isNotEmpty) await db.deleteTxns(gone, group: source);
     await db.insertTxns(toInsert);
-    final loans = _newLoans(b);
     if (loans.isNotEmpty) await db.insertLoans([for (final l in loans) l.copyWith(source: source)]);
     await state.reload();
     return ImportResult(
       added: toInsert.length,
-      skipped: skipped,
+      skipped: b.rows.length - toInsert.length,
       newCategories: newCats,
       addedLoans: loans.length,
       skippedLoans: (b.loans?.length ?? 0) - loans.length,
@@ -407,11 +462,15 @@ class BackupService {
     );
   }
 
-  /// "Undo this import"
-  Future<int> undoImport(String source) async {
-    final n = await state.db.deleteBySource(source) + await state.db.deleteLoansBySource(source);
+  /// "Undo this import": how many entries were taken out, and how many of before it came back.
+  Future<({int removed, int restored})> undoImport(String source) async {
+    final n =
+        state.allTransactions.where((t) => t.source == source).length +
+        state.loans.where((l) => l.source == source).length;
+    if (await state.db.hasReplaced(source)) return (removed: n, restored: await state.undoReplace(source));
+    final m = await state.db.deleteBySource(source) + await state.db.deleteLoansBySource(source);
     await state.reload();
-    return n;
+    return (removed: m, restored: 0);
   }
 
   // ------------------------------------------------------------ CSV helpers
@@ -463,5 +522,37 @@ class BackupService {
       rows.add(row);
     }
     return rows;
+  }
+}
+
+/// The entries that were moved into Loans since a backup, for a backup without uids. A row
+/// is one of them when the type, the day and the amount are the same and its note went into the
+/// loan's name or note.
+class _MovedEntries {
+  _MovedEntries(List<Loan> loans) {
+    for (final l in loans) {
+      final taken = l.side == LoanSide.taken;
+      _add(taken ? TxType.credit : TxType.debit, l.date, l);
+      if (l.from.length > 1 && l.paidAt != null) _add(taken ? TxType.debit : TxType.credit, l.paidAt!, l);
+    }
+  }
+
+  final _left = <String, List<Loan>>{};
+
+  static String _key(TxType type, int amount, DateTime d) => '${type.index}|$amount|${d.year}-${d.month}-${d.day}';
+
+  void _add(TxType type, DateTime day, Loan l) => (_left[_key(type, l.amount, day)] ??= []).add(l);
+
+  /// True (once for each moved entry) when [r] is one of them.
+  bool take(ImportRow r) {
+    final list = _left[_key(r.type, r.amount, r.dateTime)];
+    if (list == null) return false;
+    final note = r.note.trim().toLowerCase();
+    final i = list.indexWhere(
+      (l) => note.isEmpty || l.name.trim().toLowerCase() == note || l.note.toLowerCase().contains(note),
+    );
+    if (i < 0) return false;
+    list.removeAt(i);
+    return true;
   }
 }

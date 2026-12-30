@@ -114,7 +114,10 @@ deleted on one appears on the other, within about a minute while both are online
   joined to its loan, the balance stays the same, and it can be undone right after.
   Once there is a loan, every synced device needs a version with loans; an older one asks for an
   update instead of syncing.
-* **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly.
+* **Trash** (⋯ → Settings → Trash): deleted transactions and loans can be restored for 30 days, and
+  so can everything a "Replace all" import took away. A restored entry comes back on every synced
+  device. The trash itself is kept on each device and is not part of the sync file or the backups.
+* **Automatic Google Drive backup**: daily, every 3 days, weekly or monthly. An empty app never backs up.
 * **Bulk import** from CSV, Excel (.xlsx) or PDF, including the old Bookkeeper app's PDF
   and bank statements, with column matching, category matching and a preview.
 * English and Bangla (with Bangla or English digits), light and dark theme.

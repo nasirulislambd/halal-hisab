@@ -137,6 +137,12 @@ class AppState extends ChangeNotifier {
     _all = await db.transactions();
     _loans = await db.loans();
     loaded = true;
+    // A filter on a category that is gone (deleted on another device, or replaced by a backup)
+    // would show an empty app.
+    if (_filter.categoryIds.any((id) => !_catById.containsKey(id))) {
+      _filter = _filter.copyWith(categoryIds: _filter.categoryIds.where(_catById.containsKey).toSet());
+      if (_filter.isEmpty) _filterOn = false;
+    }
     _changed();
   }
 
@@ -686,6 +692,21 @@ class AppState extends ChangeNotifier {
     for (final c in _categories) {
       if (c.parentId != null) (_subs[c.parentId!] ??= []).add(c);
     }
+  }
+
+  // ---------------- trash ----------------
+  /// "Restore" on the Trash page. Returns how many came back.
+  Future<int> restoreFromTrash(List<TrashItem> items) async {
+    final n = await db.restoreFromTrash(items);
+    await load();
+    return n;
+  }
+
+  /// Takes the import [source] back: what it added goes, what it had replaced comes back.
+  Future<int> undoReplace(String source) async {
+    final n = await db.undoReplace(source);
+    await load();
+    return n;
   }
 
   /// Re-read everything after an import/restore.

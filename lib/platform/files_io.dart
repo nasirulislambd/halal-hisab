@@ -24,11 +24,3 @@ Future<String?> saveFile(String name, Uint8List bytes, String mime, {required St
   final saved = await FilePicker.saveFile(dialogTitle: dialogTitle, fileName: name, bytes: bytes, mimeType: mime);
   return saved?.toFilePath();
 }
-
-
-/// Keeps a copy of [content] inside the app's own storage (a safety copy before a
-/// restore replaces everything).
-Future<void> keepSafetyCopy(String name, String content) async {
-  final dir = await getApplicationDocumentsDirectory();
-  await File(p.join(dir.path, name)).writeAsString(content);
-}
